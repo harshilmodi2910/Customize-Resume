@@ -66,29 +66,35 @@ def test_render_writes_every_section_in_master_order(tmp_path, setup):
     assert any(x.startswith("Security:") for x in texts)
 
 
-def test_render_applies_locked_tokens(tmp_path, setup):
+def _ppr(p):
+    """Paragraph properties without keep-with-next, which the template adds to headings and header lines."""
+    ppr = p._p.find(qn("w:pPr"))
+    if ppr is None:
+        return b""
+    el = etree.fromstring(etree.tostring(ppr))
+    for k in el.findall(qn("w:keepNext")):
+        el.remove(k)
+    return etree.tostring(el, method="c14n")
+
+
+def test_render_copies_original_paragraphs(tmp_path, setup):
+    """Only text changes: every line keeps the paragraph and run formatting of the line it came from."""
     master, _, t = setup
     out = render_docx(t, master, tmp_path / "out.docx")
-    tok = master.layout
+    src = Document(master.layout.source_docx)
     doc = Document(str(out))
+    original = {p.text.split("\t")[0][:20]: p for p in src.paragraphs if p.text.strip()}
     bullet = next(p for p in doc.paragraphs if p.text.startswith("Triaged"))
-    st = tok.style("role_bullet")
-    num = xpath(bullet._p, "./w:pPr/w:numPr/w:numId/@w:val")
-    if st.num_id is not None:
-        assert num and int(num[0]) == st.num_id
-    else:  # numbering comes from the paragraph style, as in the master
-        assert bullet.style.name == st.style_name == "List Bullet"
-    # Written explicitly with the master's value, so a style cannot override it.
-    assert xpath(bullet._p, "./w:pPr/w:contextualSpacing/@w:val") == ["1" if st.contextual_spacing else "0"]
+    assert _ppr(bullet) == _ppr(original["Triaged 150+ weekly "])  # same style, numbering, spacing
     for r in bullet.runs:
         assert r.font.name == "Calibri" and r.font.size.pt == 10
     bold = [r.text for r in bullet.runs if r.bold]
     assert bold and all(x in ("Splunk", "SIEM") for x in bold)
     title = next(p for p in doc.paragraphs if p.text.startswith("Security Analyst"))
-    stops = [s.position.pt for s in title.paragraph_format.tab_stops]
-    assert stops == [pytest.approx(tok.text_width, abs=0.1)]
-    sec = doc.sections[0]
-    assert sec.left_margin.pt == tok.margin_left
+    assert title.paragraph_format.keep_with_next
+    stops = [(s.alignment, s.position.pt) for s in title.paragraph_format.tab_stops]
+    assert stops == [(stops[0][0], pytest.approx(master.layout.text_width, abs=0.1))]
+    assert doc.sections[0].left_margin.pt == master.layout.margin_left
 
 
 def test_render_keeps_header_from_master(tmp_path, setup):

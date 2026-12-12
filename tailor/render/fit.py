@@ -17,8 +17,10 @@ from pathlib import Path
 from tailor.config import Settings
 from tailor.models import MasterResume, TailoredResume
 from tailor.render.clean import audit_docx, clean_docx
-from tailor.render.docx_render import render_docx
-from tailor.render.pdf import PdfError, clean_pdf_metadata, docx_to_pdf_many, page_count, pdf_fonts
+from tailor.render.docx_render import RenderError, render_docx
+from tailor.render.fonts import check_fonts, docx_fonts
+from tailor.render.pdf import PdfError, clean_pdf_metadata, docx_to_pdf_many, page_count
+from tailor.template.build import TemplateError, ensure_template
 
 
 @dataclass
@@ -93,6 +95,12 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
     base = list(t.dropped_ids)  # anything dropped by hand stays dropped
     res = ExportResult(docx=docx_path, pdf=None, pages=None)
     sequence = drop_sequence(t, master, settings)
+    src = master.layout.source_docx or str(settings.master_docx)
+    try:
+        template = ensure_template(Path(src))
+    except TemplateError as e:
+        raise RenderError(str(e)) from e
+    fonts_checked = False
     probes: dict[int, tuple[int | None, Path, Path | None]] = {}
 
     def probe(ks: list[int]) -> None:
@@ -102,7 +110,7 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
         for k in todo:
             t.dropped_ids = base + [i for group in sequence[:k] for i in group]
             path = out_dir / f".probe-{k}-{basename}.docx"
-            render_docx(t, master, path)
+            render_docx(t, master, path, template=template)
             clean_docx(path, title)  # clean before converting, so the PDF matches the download
             res.renders += 1
             paths.append(path)
@@ -115,6 +123,10 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
             report.add("pdf_created", False, str(e))
             probes.update({k: (None, p, None) for k, p in zip(todo, paths)})
             return
+        nonlocal fonts_checked
+        if not fonts_checked:
+            check_fonts(paths[0], pdfs[0])  # raises FontError naming the font to install
+            fonts_checked = True
         for k, p, f in zip(todo, paths, pdfs):
             probes[k] = (page_count(f), p, f)
 
@@ -151,7 +163,7 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
             p.unlink(missing_ok=True)
             if f is not None:
                 f.unlink(missing_ok=True)
-    audit_docx(docx_path, t.layout, title, report)
+    audit_docx(docx_path, t.layout, title, report, template=template.template)
 
     if soffice and pdf is not None:
         res.pdf, res.pages = final_pdf, pages
@@ -161,13 +173,8 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
         report.add("pdf_metadata", not leaks and meta.get("/Title") == title,
                    f'title is "{title}"; author, creator and producer are blank'
                    if not leaks else f"still set: {leaks}")
-        wanted = {r.font for st in t.layout.styles.values() for r in st.runs.values()}
-        found = pdf_fonts(pdf)
-        missing = sorted(f for f in wanted if not any(x.replace("-", "").startswith(f.replace(" ", ""))
-                                                     for x in found))
-        report.add("fonts_embedded", not missing,
-                   f"PDF uses {', '.join(sorted(wanted))}" if not missing else
-                   f"LibreOffice substituted fonts for: {', '.join(missing)}. Install them so the PDF matches.")
+        report.add("fonts_embedded", True,
+                   f"PDF embeds the resume's own fonts: {', '.join(sorted(docx_fonts(docx_path)))}")
         report.add("page_count", res.pages <= settings.max_pages,
                    f"{res.pages} page(s); {len(t.dropped_ids)} item(s) dropped to fit"
                    if res.pages <= settings.max_pages else

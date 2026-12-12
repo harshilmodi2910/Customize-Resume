@@ -128,6 +128,10 @@ class Span(BaseModel):
 class Bullet(BaseModel):
     source_id: str
     text: str
+    # Substrings that are bold or italic in the master docx. The untailored render
+    # uses them so the output matches the original run for run.
+    bold: list[str] = []
+    italic: list[str] = []
 
 
 class Role(BaseModel):
@@ -173,6 +177,8 @@ class Skill(BaseModel):
     aliases: list[str] = []
     # source_ids of bullets, roles, projects or certs that prove this skill.
     evidence: list[str] = []
+    bold: list[str] = []  # bold substrings of name, as in the master docx
+    sep: str = ", "  # separator written before this item when it follows its master neighbour
 
 
 SectionKey = Literal["summary", "skills", "experience", "projects", "education", "certifications"]

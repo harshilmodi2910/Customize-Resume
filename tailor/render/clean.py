@@ -144,7 +144,34 @@ def _clean_app_xml(path: Path) -> None:
     tmp.replace(path)
 
 
-def audit_docx(path: Path, tokens: LayoutTokens, title: str, report: AuditReport) -> None:
+def _canon(el) -> bytes:
+    el = etree.fromstring(etree.tostring(el))
+    _strip_rsids(el)
+    return etree.tostring(el, method="c14n")
+
+
+def body_formats(path: Path) -> tuple[set[bytes], set[bytes]]:
+    """Paragraph and run properties used in a document body. Template tag runs are skipped."""
+    doc = Document(str(path))
+    pprs, rprs = set(), set()
+    empty = b""
+    for p in doc.element.body.iter(qn("w:p")):
+        texts = "".join(t.text or "" for t in p.iter(qn("w:t")))
+        if "{%p" in texts:
+            continue
+        ppr = p.find(qn("w:pPr"))
+        pprs.add(_canon(ppr) if ppr is not None else empty)
+        for r in p.iter(qn("w:r")):
+            rt = "".join(t.text or "" for t in r.iter(qn("w:t")))
+            if "{%" in rt:
+                continue
+            rpr = r.find(qn("w:rPr"))
+            rprs.add(_canon(rpr) if rpr is not None else empty)
+    return pprs, rprs
+
+
+def audit_docx(path: Path, tokens: LayoutTokens, title: str, report: AuditReport,
+               template: Path | None = None) -> None:
     """Re-open the cleaned file and record every check."""
     import zipfile
 
@@ -193,15 +220,13 @@ def audit_docx(path: Path, tokens: LayoutTokens, title: str, report: AuditReport
                sec.page_width.pt, sec.page_height.pt)
     expected = (tokens.margin_top, tokens.margin_bottom, tokens.margin_left, tokens.margin_right,
                 tokens.page_width, tokens.page_height)
-    allowed_fonts = {r.font for st in tokens.styles.values() for r in st.runs.values()}
-    allowed_sizes = {r.size for st in tokens.styles.values() for r in st.runs.values()}
-    used = set()
-    for p in doc.paragraphs:
-        for r in p.runs:
-            if r.text.strip():
-                used.add((r.font.name, r.font.size.pt if r.font.size else None))
-    off = [u for u in used if u[0] not in allowed_fonts or u[1] not in allowed_sizes]
     same_page = all(abs(a - b) < 0.1 for a, b in zip(margins, expected))
+    off = 0
+    if template is not None:
+        want_p, want_r = body_formats(template)
+        got_p, got_r = body_formats(path)
+        off = len(got_p - want_p) + len(got_r - want_r)
     report.add("layout_locked", same_page and not off,
-               "page size, margins, fonts and sizes match the master" if same_page and not off
-               else f"page match={same_page}; unexpected fonts or sizes: {off}")
+               "page size and margins match the master; every paragraph and run uses formatting "
+               "copied from your docx" if same_page and not off
+               else f"page match={same_page}; {off} paragraph or run format(s) not in your docx")

@@ -1,321 +1,351 @@
-"""Writes a TailoredResume to .docx using the locked layout tokens.
+"""Writes a TailoredResume to .docx through the template built from the master docx.
 
-The master .docx is the base document, so its styles, bullet numbering, page
-setup, theme, and header (name, contact line, icons, links) carry over as they
-are. The body is cleared and rebuilt line by line, with every paragraph and run
-given the formatting recorded at import. Nothing here changes a token to make
-content fit; the fit loop drops content instead.
+The master .docx is the template (see tailor/template/build.py). Each role,
+bullet, project, skills line, degree and certification is written into a copy of
+the paragraph it came from, so styles, fonts, sizes, spacing, tab stops, bullet
+numbering, borders and the page header are the original's. Only text changes,
+and bold keywords are set on runs that otherwise keep the original formatting.
 """
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 
-from docx import Document
-from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING, WD_TAB_ALIGNMENT
-from docx.opc.constants import RELATIONSHIP_TYPE as RT
-from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Pt, RGBColor
+from docxtpl import DocxTemplate
 
 from tailor.models import (
     Decision,
+    FitResult,
+    JobRequirements,
     MasterResume,
-    ParaStyle,
-    RunStyle,
     Span,
     TailoredBullet,
     TailoredResume,
 )
+from tailor.template.build import TemplateMeta, TemplatePaths, ensure_template
 from tailor.validate.lexicon import find_spans
-
-_ALIGN = {
-    "left": WD_ALIGN_PARAGRAPH.LEFT,
-    "center": WD_ALIGN_PARAGRAPH.CENTER,
-    "right": WD_ALIGN_PARAGRAPH.RIGHT,
-    "justify": WD_ALIGN_PARAGRAPH.JUSTIFY,
-}
 
 
 class RenderError(RuntimeError):
     pass
 
 
-class _Writer:
-    def __init__(self, doc, tokens):
-        self.doc = doc
-        self.tokens = tokens
-        self.body = doc.element.body
-        self.style_names = {s.name for s in doc.styles}
+# ---------- Segments: text with bold and italic ----------
 
-    # ----- paragraphs -----
-    def para(self, kind: str, *, first: bool = False, last: bool = False, right_tab: bool = False):
-        st: ParaStyle = self.tokens.style(kind)
-        p = self.doc.add_paragraph()
-        if st.style_name and st.style_name in self.style_names:
-            p.style = self.doc.styles[st.style_name]
-        pf = p.paragraph_format
-        pf.alignment = _ALIGN[st.alignment]
-        before = st.first_space_before if first and st.first_space_before is not None else st.space_before
-        after = st.last_space_after if last and st.last_space_after is not None else st.space_after
-        pf.space_before, pf.space_after = Pt(before), Pt(after)
-        if st.line_rule == "multiple" and st.line_value:
-            pf.line_spacing = st.line_value
-        elif st.line_rule == "at_least" and st.line_value:
-            pf.line_spacing, pf.line_spacing_rule = Pt(st.line_value), WD_LINE_SPACING.AT_LEAST
-        elif st.line_rule == "exact" and st.line_value:
-            pf.line_spacing, pf.line_spacing_rule = Pt(st.line_value), WD_LINE_SPACING.EXACTLY
-        if st.left_indent is not None:
-            pf.left_indent = Pt(st.left_indent)
-        if st.hanging_indent is not None:
-            pf.first_line_indent = Pt(-st.hanging_indent)
-        if st.num_id is not None:
-            ppr = p._p.get_or_add_pPr()
-            numpr = OxmlElement("w:numPr")
-            ilvl = OxmlElement("w:ilvl")
-            ilvl.set(qn("w:val"), "0")
-            num = OxmlElement("w:numId")
-            num.set(qn("w:val"), str(st.num_id))
-            numpr.append(ilvl)
-            numpr.append(num)
-            ppr.insert(0, numpr) if ppr.find(qn("w:pStyle")) is None else ppr.find(qn("w:pStyle")).addnext(numpr)
-        ppr = p._p.get_or_add_pPr()
-        spacing = ppr.find(qn("w:spacing"))
-        if spacing is not None:
-            # Auto spacing only between lines of a group; the first and last line use
-            # their own recorded values.
-            if st.before_auto and not (first and st.first_space_before is not None):
-                spacing.set(qn("w:beforeAutospacing"), "1")
-            if st.after_auto and not (last and st.last_space_after is not None):
-                spacing.set(qn("w:afterAutospacing"), "1")
-        # Always written, so a style's own setting cannot change the spacing.
-        ctx = OxmlElement("w:contextualSpacing")
-        ctx.set(qn("w:val"), "1" if st.contextual_spacing else "0")
-        ppr.insert_element_before(ctx, "w:mirrorIndents", "w:suppressOverlap", "w:jc", "w:textDirection",
-                                  "w:textAlignment", "w:textboxTightWrap", "w:outlineLvl", "w:divId",
-                                  "w:cnfStyle", "w:rPr", "w:sectPr", "w:pPrChange")
-        if right_tab:
-            indent = st.left_indent or 0.0
-            pf.tab_stops.add_tab_stop(Pt(self.tokens.text_width - indent), WD_TAB_ALIGNMENT.RIGHT)
-        return p, st
 
-    # ----- runs -----
-    def run(self, p, text: str, style: RunStyle, *, bold: bool | None = None, italic: bool | None = None):
-        r = p.add_run(text)
-        self._format(r._r, style, bold, italic)
-        return r
+def _find(text: str, term: str, taken: list[bool]) -> tuple[int, int] | None:
+    spans = find_spans(text, term) or []
+    if not spans:
+        k = text.find(term)
+        spans = [(k, k + len(term))] if k >= 0 and term else []
+    for s, e in spans:
+        if not any(taken[s:e]):
+            return s, e
+    return None
 
-    def _format(self, r_el, style: RunStyle, bold, italic):
-        rpr = r_el.get_or_add_rPr()
-        if style.char_style and style.char_style in self.style_names:
-            rstyle = OxmlElement("w:rStyle")
-            rstyle.set(qn("w:val"), self.doc.styles[style.char_style].style_id)
-            rpr.insert(0, rstyle)
-        fonts = OxmlElement("w:rFonts")
-        for attr in ("w:ascii", "w:hAnsi", "w:cs", "w:eastAsia"):
-            fonts.set(qn(attr), style.font)
-        rpr.append(fonts)
-        b = style.bold if bold is None else bold
-        i = style.italic if italic is None else italic
-        for tag, on in (("w:b", b), ("w:bCs", b), ("w:i", i), ("w:iCs", i), ("w:caps", style.all_caps)):
-            el = OxmlElement(tag)
-            if not on:
-                el.set(qn("w:val"), "0")
-            rpr.append(el)
-        if style.color:
-            c = OxmlElement("w:color")
-            c.set(qn("w:val"), style.color)
-            rpr.append(c)
-        size = OxmlElement("w:sz")
-        size.set(qn("w:val"), str(int(round(style.size * 2))))
-        size_cs = OxmlElement("w:szCs")
-        size_cs.set(qn("w:val"), str(int(round(style.size * 2))))
-        rpr.append(size)
-        rpr.append(size_cs)
-        u = OxmlElement("w:u")
-        u.set(qn("w:val"), "single" if style.underline else "none")
-        rpr.append(u)
 
-    def link(self, p, text: str, url: str, style: RunStyle):
-        r_id = p.part.relate_to(url, RT.HYPERLINK, is_external=True)
-        h = OxmlElement("w:hyperlink")
-        h.set(qn("r:id"), r_id)
-        r = OxmlElement("w:r")
-        t = OxmlElement("w:t")
-        t.text = text
-        t.set(qn("xml:space"), "preserve")
-        r.append(t)
-        h.append(r)
-        p._p.append(h)
-        self._format(r, style, None, None)
+def segments(text: str, b: bool = False, i: bool = False, bold: list[str] = (),
+             italic: list[str] = ()) -> list[dict]:
+    """Split text into runs. b and i are the slot's own look; listed terms add to it.
 
-    def bullet_runs(self, p, text: str, bold_terms: list[str], style: RunStyle):
-        """Write text, bolding the chosen terms (first occurrence of each)."""
-        spans: list[tuple[int, int]] = []
-        for term in bold_terms:
-            for s, e in find_spans(text, term):
-                if not any(a < e and s < b for a, b in spans):
-                    spans.append((s, e))
-                    break
+    Each bold term is set on its first free occurrence; italic terms likewise.
+    """
+    if not text:
+        return []
+    bf, itf = [b] * len(text), [i] * len(text)
+    for flags, terms in ((bf, bold), (itf, italic)):
+        taken = [False] * len(text)
+        for term in terms:
+            hit = _find(text, term, taken)
+            if hit:
+                for k in range(*hit):
+                    flags[k] = True
+                    taken[k] = True
+    out: list[dict] = []
+    for k, ch in enumerate(text):
+        if out and out[-1]["b"] == bf[k] and out[-1]["i"] == itf[k]:
+            out[-1]["t"] += ch
+        else:
+            out.append({"t": ch, "b": bf[k], "i": itf[k]})
+    return out
+
+
+def _from_spans(spans: list[Span], text: str, b: bool, i: bool) -> list[dict]:
+    """Formatting from the master's recorded spans, carried over to edited text.
+
+    If the text was edited after import (say a space added), each character keeps
+    the look of the character it lines up with in the recorded text; inserted
+    characters take the look of the one before them.
+    """
+    if not spans or not text:
+        return segments(text, b, i)
+    old = "".join(s.text for s in spans)
+    flags = [(s.bold, s.italic) for s in spans for _ in s.text]
+    if old == text:
+        new_flags = flags
+    else:
+        from difflib import SequenceMatcher
+
+        new_flags: list[tuple[bool, bool]] = []
+        for op, a1, a2, b1, b2 in SequenceMatcher(None, old, text, autojunk=False).get_opcodes():
+            if op == "equal":
+                new_flags += flags[a1:a2]
+            elif op == "replace" and a2 - a1 == b2 - b1:
+                new_flags += flags[a1:a2]
+            else:
+                fill = new_flags[-1] if new_flags else (flags[a1] if a1 < len(flags) else (b, i))
+                new_flags += [fill] * (b2 - b1)
+    out: list[dict] = []
+    for ch, (fb, fi) in zip(text, new_flags):
+        if out and out[-1]["b"] == fb and out[-1]["i"] == fi:
+            out[-1]["t"] += ch
+        else:
+            out.append({"t": ch, "b": fb, "i": fi})
+    return out
+
+
+# ---------- Picking variants ----------
+
+
+def _slot(meta: TemplateMeta, key: str, name: str) -> tuple[bool, bool]:
+    s = meta.variants.get(key, {}).get("slots", {}).get(name) or {}
+    return bool(s.get("b")), bool(s.get("i"))
+
+
+def _bullet_key(meta: TemplateMeta, v: str, j: int, n: int, m: int) -> str:
+    """Variant for the j-th of n output bullets of an item that had m in the master docx.
+
+    The first and last bullets keep the first and last bullet's spacing, so a role
+    still starts and ends the way it did; middle ones use middle bullets.
+    """
+    if m <= 1:
         pos = 0
-        for s, e in sorted(spans):
-            if s > pos:
-                self.run(p, text[pos:s], style)
-            self.run(p, text[s:e], style, bold=True)
-            pos = e
-        if pos < len(text):
-            self.run(p, text[pos:], style)
+    elif j == n - 1:
+        pos = m - 1
+    elif j == 0:
+        pos = 0
+    else:
+        pos = min(j, m - 2)
+    key = f"{v}.{pos}"
+    if key in meta.variants:
+        return key
+    prefix = v.split(".")[0] + "."
+    return next((k for k in meta.variants if k.startswith(prefix) and k.count(".") == 2), key)
 
 
-def _spans_match(spans: list[Span], name: str) -> bool:
-    return bool(spans) and "".join(s.text for s in spans).strip() == name.strip()
+def _item_variant(store: dict, sid: str, prefix: str) -> tuple[str, int]:
+    """(variant key, bullets it had in the docx) for an item, falling back to the first one."""
+    entry = store.get(sid) or next(iter(store.values()), {"v": f"{prefix}.0", "bullets": []})
+    return entry["v"], len(entry["bullets"])
 
 
-def render_docx(t: TailoredResume, master: MasterResume, out_path: Path) -> Path:
-    tokens = t.layout
-    if tokens != master.layout:
-        raise RenderError("Layout tokens differ from the master. They are locked and may not change.")
-    src = tokens.source_docx
-    if not src or not Path(src).exists():
-        raise RenderError(f"Master .docx not found at {src!r}. Re-import or fix paths.master_docx.")
+# ---------- Context ----------
 
-    doc = Document(src)
-    body = doc.element.body
-    for child in list(body):
-        if child.tag != qn("w:sectPr"):
-            body.remove(child)
-    w = _Writer(doc, tokens)
 
+def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tpl: DocxTemplate) -> dict:
+    meta = tp.meta
     dropped = set(t.dropped_ids)
-    bullets_by_parent: dict[str, list[TailoredBullet]] = {}
+    master_bullets = master.all_bullets()
+    by_parent: dict[str, list[TailoredBullet]] = {}
     for b in t.bullets:
         if b.source_id not in dropped:
-            bullets_by_parent.setdefault(b.parent_id, []).append(b)
+            by_parent.setdefault(b.parent_id, []).append(b)
 
-    def write_bullets(kind: str, parent_id: str):
-        items = bullets_by_parent.get(parent_id, [])
-        st = tokens.style(kind)
-        for k, b in enumerate(items):
-            p, _ = w.para(kind, first=k == 0, last=k == len(items) - 1)
-            w.bullet_runs(p, b.final_text, b.bold_terms, st.run("main"))
+    def bullet_list(parent: str, v: str, m: int) -> list[dict]:
+        items = by_parent.get(parent, [])
+        out = []
+        for j, b in enumerate(items):
+            key = _bullet_key(meta, v, j, len(items), m)
+            sb, si = _slot(meta, key, "segs")
+            mb = master_bullets.get(b.source_id)
+            italic = mb.italic if mb else []
+            out.append({"v": key, "segs": segments(b.final_text, sb, si, b.bold_terms, italic)})
+        return out
 
-    def heading(key: str):
-        text = master.order.headings.get(key, key.title())
-        p, st = w.para("section_heading")
-        w.run(p, text, st.run("main"))
-
-    roles = {r.source_id: r for r in master.roles}
-    projects = {p.source_id: p for p in master.projects}
-    edus = {e.source_id: e for e in master.education}
-    certs = {c.source_id: c for c in master.certifications}
-    skills = {s.source_id: s for s in master.skills}
     approved = [i for i in t.missing_skills_review if i.decision == Decision.approved]
+    ctx: dict = {"show": {}}
 
-    for section in master.order.sections:
-        if section == "summary" and master.summary and master.summary.source_id not in dropped:
-            heading("summary")
-            b = next(x for x in t.bullets if x.parent_id == "summary")
-            p, st = w.para("summary")
-            w.run(p, b.final_text, st.run("main"))
+    # Summary
+    summary = None
+    if master.summary and master.summary.source_id not in dropped:
+        b = next((x for x in t.bullets if x.parent_id == "summary"), None)
+        if b:
+            sb, si = _slot(meta, "summary", "segs")
+            summary = {"v": "summary", "segs": segments(b.final_text, sb, si, b.bold_terms,
+                                                        master.summary.italic)}
+    ctx["summary"] = summary
+    ctx["show"]["summary"] = summary is not None
 
-        elif section == "skills":
-            lines = []
-            for cat in t.skill_category_order:
-                items = [skills[sid].name for sid in t.skill_ids if skills[sid].category == cat]
-                items += [i.term for i in approved if i.category == cat and i.kind != "certification"]
-                if items:
-                    lines.append((cat, items))
-            if lines:
-                heading("skills")
-                for cat, items in lines:
-                    p, st = w.para("skill_line")
-                    w.run(p, f"{cat}:", st.run("label"))
-                    w.run(p, " " + ", ".join(items), st.run("main"))
+    # Skills
+    skills_by_id = {s.source_id: s for s in master.skills}
+    order_in_cat: dict[str, list[str]] = {}
+    for s in master.skills:
+        order_in_cat.setdefault(s.category, []).append(s.source_id)
+    lines = []
+    for cat in t.skill_category_order:
+        chosen = [skills_by_id[sid] for sid in t.skill_ids if skills_by_id[sid].category == cat]
+        extra = [i.term for i in approved if i.category == cat and i.kind != "certification"]
+        if not chosen and not extra:
+            continue
+        v = meta.skills.get(cat)
+        key = f"skill.{v if v is not None else 0}"
+        sb, si = _slot(meta, key, "segs")
+        segs = segments(" ", sb, si)
+        prev = None
+        for s in chosen:
+            if prev is not None:
+                cat_ids = order_in_cat[cat]
+                k = cat_ids.index(s.source_id)
+                follows = k > 0 and cat_ids[k - 1] == prev
+                segs += segments(s.sep if follows else ", ", sb, si)
+            segs += segments(s.name, sb, si, s.bold)
+            prev = s.source_id
+        for term in extra:
+            if prev is not None or segs[1:]:
+                segs += segments(", ", sb, si)
+            segs += segments(term, sb, si)
+            prev = term
+        lines.append({"v": key, "segs": segs})
+    ctx["skills"] = lines
+    ctx["show"]["skills"] = bool(lines)
 
-        elif section == "experience":
-            heading("experience")
-            for rid in t.role_ids:
-                r = roles[rid]
-                p, st = w.para("role_title", right_tab=bool(r.dates))
-                w.run(p, r.title, st.run("main"))
-                if r.dates:
-                    w.run(p, "\t" + r.dates, st.run("meta"))
-                p, st = w.para("role_company", right_tab=bool(r.location))
-                w.run(p, r.company, st.run("main"))
-                if r.location:
-                    w.run(p, "\t" + r.location, st.run("meta"))
-                write_bullets("role_bullet", rid)
+    # Experience
+    roles = {r.source_id: r for r in master.roles}
+    out_roles = []
+    for rid in t.role_ids:
+        r = roles[rid]
+        v, m = _item_variant(meta.roles, rid, "role")
+        out_roles.append({
+            "v": v,
+            "left": segments(r.title, *_slot(meta, v, "left")),
+            "right": segments(r.dates or "", *_slot(meta, v, "right")),
+            "line2": {"left": segments(r.company, *_slot(meta, v + "~2", "left")),
+                      "right": segments(r.location or "", *_slot(meta, v + "~2", "right"))},
+            "bullets": bullet_list(rid, v, m),
+        })
+    ctx["experience"] = out_roles
+    ctx["show"]["experience"] = bool(out_roles)
 
-        elif section == "education":
-            heading("education")
-            for eid in t.education_ids:
-                e = edus[eid]
-                p, st = w.para("edu_degree", right_tab=bool(e.right_text))
-                w.run(p, e.degree, st.run("main"))
-                if e.right_text:
-                    meta = st.run("meta")
-                    w.run(p, "\t", meta)
-                    if _spans_match(e.right_spans, e.right_text):
-                        for s in e.right_spans:
-                            w.run(p, s.text, meta, bold=s.bold, italic=s.italic)
-                    else:
-                        w.run(p, e.right_text, meta)
-                p, st = w.para("edu_school", right_tab=bool(e.location))
-                w.run(p, e.institution, st.run("main"))
-                if e.location:
-                    w.run(p, "\t" + e.location, st.run("meta"))
-                write_bullets("edu_detail", eid)
+    # Education
+    edus = {e.source_id: e for e in master.education}
+    out_edu = []
+    for eid in t.education_ids:
+        e = edus[eid]
+        v, m = _item_variant(meta.education, eid, "edu")
+        rb, ri = _slot(meta, v, "right")
+        out_edu.append({
+            "v": v,
+            "left": segments(e.degree, *_slot(meta, v, "left")),
+            "right": _from_spans(e.right_spans, e.right_text or "", rb, ri),
+            "line2": {"left": segments(e.institution, *_slot(meta, v + "~2", "left")),
+                      "right": segments(e.location or "", *_slot(meta, v + "~2", "right"))},
+            "bullets": bullet_list(eid, v, m),
+        })
+    ctx["education"] = out_edu
+    ctx["show"]["education"] = bool(out_edu)
 
-        elif section == "certifications":
-            approved_certs = [i for i in approved if i.kind == "certification"]
-            if t.certification_ids or approved_certs:
-                heading("certifications")
-            for cid in t.certification_ids:
-                c = certs[cid]
-                p, st = w.para("cert_line")
-                w.run(p, c.name, st.run("label"))
-                if c.issuer:
-                    w.run(p, f" | {c.issuer}" + (" - " if c.date else ""), st.run("main"))
-                elif c.date:
-                    w.run(p, " - ", st.run("main"))
-                if c.date:
-                    w.run(p, c.date, st.run("meta"))
-            for item in approved_certs:
-                p, st = w.para("cert_line")
-                w.run(p, item.term, st.run("label"))
+    # Certifications
+    certs = {c.source_id: c for c in master.certifications}
+    out_certs = []
+    for cid in t.certification_ids:
+        c = certs[cid]
+        n = meta.certs.get(cid, 0)
+        segs = segments(c.name, True, False)
+        if c.issuer:
+            segs += segments(f" | {c.issuer}" + (" - " if c.date else ""))
+        elif c.date:
+            segs += segments(" - ")
+        if c.date:
+            segs += segments(c.date, False, True)
+        out_certs.append({"v": f"cert.{n}", "segs": segs})
+    for item in approved:
+        if item.kind == "certification":
+            out_certs.append({"v": "cert.0", "segs": segments(item.term, True, False)})
+    ctx["certifications"] = out_certs
+    ctx["show"]["certifications"] = bool(out_certs)
 
-        elif section == "projects":
-            shown = [pid for pid in t.project_ids if pid not in dropped]
-            if shown:
-                heading("projects")
-            for pid in shown:
-                pr = projects[pid]
-                if pr.inline:
-                    b = (bullets_by_parent.get(pid) or [None])[0]
-                    p, st = w.para("project_inline")
-                    w.run(p, f"{pr.name}:", st.run("label"))
-                    if b:
-                        w.run(p, " " + b.final_text, st.run("main"))
-                    continue
-                p, st = w.para("project_header", right_tab=bool(pr.right_text))
-                main = st.run("main")
-                if _spans_match(pr.name_spans, pr.name):
-                    for s in pr.name_spans:
-                        w.run(p, s.text, main, bold=s.bold, italic=s.italic)
-                else:
-                    w.run(p, pr.name, main)
-                if pr.right_text:
-                    meta = st.run("meta")
-                    w.run(p, "\t", main)  # the gap is never underlined
-                    if pr.link:
-                        w.link(p, pr.right_text, pr.link, meta)
-                    else:
-                        # Same look as the link text, minus the link styling.
-                        plain = meta.model_copy(update={"char_style": None, "underline": False, "color": None})
-                        w.run(p, pr.right_text, plain)
-                write_bullets("project_bullet", pid)
+    # Projects
+    projects = {p.source_id: p for p in master.projects}
+    out_projects = []
+    for pid in t.project_ids:
+        if pid in dropped:
+            continue
+        pr = projects[pid]
+        v, m = _item_variant(meta.projects, pid, "proj")
+        kind = meta.variants.get(v, {}).get("kind")
+        if kind == "project_inline" or (pr.inline and kind != "project_header"):
+            b = (by_parent.get(pid) or [None])[0]
+            segs = segments(f"{pr.name}: ", True, False)
+            if b:
+                mb = master_bullets.get(b.source_id)
+                segs += segments(b.final_text, False, False, b.bold_terms, mb.italic if mb else [])
+            out_projects.append({"v": v, "segs": segs, "bullets": []})
+            continue
+        lb, li = _slot(meta, v, "left")
+        rb, ri = _slot(meta, v, "right")
+        out_projects.append({
+            "v": v,
+            "left": _from_spans(pr.name_spans, pr.name, lb, li),
+            "right": segments(pr.right_text or "", rb, ri),
+            "rid": tpl.build_url_id(pr.link) if pr.link else "",
+            "bullets": bullet_list(pid, v, m),
+        })
+    ctx["projects"] = out_projects
+    ctx["show"]["projects"] = bool(out_projects)
+    return ctx
 
+
+def _drop_empty_runs(body) -> None:
+    """docxtpl leaves an empty run on each side of every {%r %} tag; they draw nothing."""
+    t_tag, rpr_tag = qn("w:t"), qn("w:rPr")
+    for r in list(body.iter(qn("w:r"))):
+        kids = [c for c in r if c.tag != rpr_tag]
+        if all(c.tag == t_tag and not c.text for c in kids):
+            r.getparent().remove(r)
+
+
+def render_docx(t: TailoredResume, master: MasterResume, out_path: Path,
+                template: TemplatePaths | None = None) -> Path:
+    if t.layout != master.layout:
+        raise RenderError("Layout tokens differ from the master. They are locked and may not change.")
+    src = master.layout.source_docx
+    if template is None:
+        if not src or not Path(src).exists():
+            raise RenderError(f"Master .docx not found at {src!r}. Re-import or fix paths.master_docx.")
+        template = ensure_template(Path(src))
+    tpl = DocxTemplate(str(template.template))
+    ctx = build_context(t, master, template, tpl)
+    tpl.render(ctx, autoescape=True)
+    _drop_empty_runs(tpl.docx.element.body)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    doc.save(str(out_path))
+    tpl.save(str(out_path))
     return out_path
+
+
+def untailored(master: MasterResume) -> TailoredResume:
+    """The master as a TailoredResume with nothing changed, in master order with master bold."""
+    bullets: list[TailoredBullet] = []
+    if master.summary:
+        s = master.summary
+        bullets.append(TailoredBullet(source_id=s.source_id, parent_id="summary", original_text=s.text,
+                                      final_text=s.text, bold_terms=s.bold))
+    for parent, kids in ([(r.source_id, r.bullets) for r in master.roles] +
+                         [(p.source_id, p.bullets) for p in master.projects] +
+                         [(e.source_id, e.details) for e in master.education]):
+        for b in kids:
+            bullets.append(TailoredBullet(source_id=b.source_id, parent_id=parent, original_text=b.text,
+                                          final_text=b.text, bold_terms=b.bold))
+    return TailoredResume(
+        run_id="untailored", created_at=datetime.now(timezone.utc), jd_hash="", master_hash="",
+        prompt_version="", model="", requirements=JobRequirements(), fit=FitResult(),
+        role_ids=[r.source_id for r in master.roles],
+        project_ids=[p.source_id for p in master.projects],
+        education_ids=[e.source_id for e in master.education],
+        certification_ids=[c.source_id for c in master.certifications],
+        skill_ids=[s.source_id for s in master.skills],
+        skill_category_order=list(master.order.skill_categories),
+        bullets=bullets, layout=master.layout,
+    )

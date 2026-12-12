@@ -169,7 +169,8 @@ def test_export_and_downloads(env):
     r = client.post(f"/api/runs/{rid}/export").json()
     assert r["pages"] == 1
     assert set(r["files"]) == {"Alex_Rivera_Resume_Acme_Pay.docx", "Alex_Rivera_Resume_Acme_Pay.pdf"}
-    assert all(c["passed"] for c in r["run"]["audit_report"]["checks"]), r["run"]["audit_report"]
+    failed = [c for c in r["run"]["audit_report"]["checks"] if not c["passed"]]
+    assert not failed, failed
     pdf = client.get(f"/api/runs/{rid}/files/pdf?inline=true")
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
     assert pdf.headers["content-disposition"].startswith("inline")

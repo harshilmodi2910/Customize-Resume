@@ -88,6 +88,35 @@ def cmd_golden(args) -> int:
     return 0 if result.passed else 1
 
 
+def cmd_run(args) -> int:
+    """Whole pipeline for one JD, without the UI. Missing skills are left unapproved."""
+    from tailor.pipeline import run as pipeline
+    from tailor.llm.base import CachedLLM
+    from tailor.llm.openrouter import make_provider
+    from tailor.render.fit import export, export_basename
+    from tailor.store import Store
+
+    s = load_settings()
+    store = Store(s.master_json, s.runs_dir)
+    master = store.load_master()
+    jd = Path(args.jd).read_text(encoding="utf-8")
+    llm = CachedLLM(make_provider(s), s.cache_dir)
+    t = pipeline.analyze(master, jd, llm, s, company=args.company, role_title=args.role)
+    store.save_run(t, master, jd)
+    print(f"Run {t.run_id}: fit {t.fit.score:.0f}/100, {len(t.missing_skills_review)} missing skills "
+          f"left unapproved")
+    pipeline.rewrite(t, master, llm, s)
+    t.dropped_ids = []
+    _, m, d = store.load_run(t.run_id)
+    res = export(t, m, s, d, basename=export_basename(m, t))
+    store.save_run(t)
+    print(f"{res.pages} page(s), {len(res.dropped)} item(s) dropped to fit")
+    for c in t.audit_report.checks:
+        print(f"  [{'ok' if c.passed else 'FAIL'}] {c.check}: {c.detail}")
+    print(res.pdf or res.docx)
+    return 0 if t.audit_report.passed else 1
+
+
 def cmd_serve(args) -> int:
     import uvicorn
 
@@ -121,6 +150,12 @@ def main(argv: list[str] | None = None) -> int:
     p_gold = sub.add_parser("golden", help="render the master untailored and compare it with the original")
     p_gold.add_argument("--out", help="folder for PDFs and side-by-side images (default: data/golden)")
     p_gold.set_defaults(func=cmd_golden)
+
+    p_run = sub.add_parser("run", help="tailor the master to one JD and export it, without the UI")
+    p_run.add_argument("jd", help="path to a .txt file with the job description")
+    p_run.add_argument("--company", default="", help="company name, used in the file name")
+    p_run.add_argument("--role", default="", help="role title")
+    p_run.set_defaults(func=cmd_run)
 
     p_srv = sub.add_parser("serve", help="run the web app")
     p_srv.add_argument("--host", default="127.0.0.1")

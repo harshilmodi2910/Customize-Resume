@@ -1,0 +1,27 @@
+GRC Analyst, Information Security
+Calder Ridge Financial (fictional sample) - Washington, DC Metro (Hybrid)
+
+About the role
+Calder Ridge is growing its Governance, Risk and Compliance team. You will help run our security compliance program, assess risk across vendors and internal systems, and prepare evidence for audits against industry frameworks.
+
+What you will do
+- Support compliance with NIST CSF, ISO 27001, PCI DSS and SOC 2 requirements.
+- Perform security risk assessments and third-party (vendor) risk assessments; track findings in the risk register.
+- Map controls across frameworks and maintain the control library.
+- Collect and review audit evidence; coordinate with internal and external auditors.
+- Draft and update security policies, standards and procedures.
+- Assess technical controls such as access management (IAM, least privilege), logging, encryption and configuration hardening (CIS Benchmarks).
+- Produce clear reports and executive summaries of risk posture and remediation status.
+- Partner with IT and engineering to plan and verify remediation.
+
+What you bring
+- Bachelor's or Master's degree in Cybersecurity, Information Systems, or a related field.
+- 1 to 3 years of experience in GRC, IT audit, security operations, or IT.
+- Working knowledge of NIST CSF, ISO 27001 and PCI DSS; familiarity with NIST 800-53 or SOC 2 a plus.
+- Understanding of cloud shared responsibility (AWS or Azure) and Active Directory.
+- Strong documentation, analysis and communication skills.
+- CompTIA Security+ or similar; CISA, CRISC or ISO 27001 Lead Implementer a plus.
+
+Nice to have
+- Experience with a GRC platform (ServiceNow GRC, Archer, or Vanta).
+- Scripting in Python to automate evidence collection.

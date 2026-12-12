@@ -16,11 +16,20 @@ from pathlib import Path
 
 from tailor.config import Settings
 from tailor.models import MasterResume, TailoredResume
-from tailor.render.clean import audit_docx, clean_docx
+from tailor.render.clean import audit_content, audit_docx, clean_docx
 from tailor.render.docx_render import RenderError, render_docx
 from tailor.render.fonts import check_fonts, docx_fonts
 from tailor.render.pdf import PdfError, clean_pdf_metadata, docx_to_pdf_many, page_count
 from tailor.template.build import TemplateError, ensure_template
+
+
+def export_basename(master: MasterResume, t: TailoredResume) -> str:
+    """Download name like Harshil_Modi_Resume_CompanyName (no extension)."""
+    import re
+
+    name = re.sub(r"[^A-Za-z0-9]+", "_", master.contact.name).strip("_") or "Resume"
+    company = re.sub(r"[^A-Za-z0-9]+", "_", t.company).strip("_")
+    return f"{name}_Resume" + (f"_{company}" if company else "")
 
 
 @dataclass
@@ -91,7 +100,7 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
     soffice = settings.soffice() if make_pdf else None
     report = t.audit_report
     report.checks = [c for c in report.checks if not c.check.startswith(
-        ("docx_", "pdf_", "page_", "layout_", "header_", "fonts_"))]
+        ("docx_", "pdf_", "page_", "layout_", "header_", "fonts_", "no_empty", "no_em", "headings_"))]
     base = list(t.dropped_ids)  # anything dropped by hand stays dropped
     res = ExportResult(docx=docx_path, pdf=None, pages=None)
     sequence = drop_sequence(t, master, settings)
@@ -164,6 +173,7 @@ def export(t: TailoredResume, master: MasterResume, settings: Settings, out_dir:
             if f is not None:
                 f.unlink(missing_ok=True)
     audit_docx(docx_path, t.layout, title, report, template=template.template)
+    audit_content(docx_path, report)
 
     if soffice and pdf is not None:
         res.pdf, res.pages = final_pdf, pages

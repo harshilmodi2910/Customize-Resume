@@ -50,19 +50,26 @@ def segments(text: str, b: bool = False, i: bool = False, bold: list[str] = (),
              italic: list[str] = ()) -> list[dict]:
     """Split text into runs. b and i are the slot's own look; listed terms add to it.
 
-    Each bold term is set on its first free occurrence; italic terms likewise.
+    Each term is set on its first free occurrence. Bold terms skip text that is
+    already italic through an italic term.
     """
     if not text:
         return []
     bf, itf = [b] * len(text), [i] * len(text)
-    for flags, terms in ((bf, bold), (itf, italic)):
-        taken = [False] * len(text)
-        for term in terms:
-            hit = _find(text, term, taken)
-            if hit:
-                for k in range(*hit):
-                    flags[k] = True
-                    taken[k] = True
+    # Italic first: a phrase set in italic on purpose (a lab name, say) is not
+    # broken up by a bold keyword inside it.
+    marked = [False] * len(text)
+    for term in italic:
+        hit = _find(text, term, marked)
+        if hit:
+            for k in range(*hit):
+                itf[k] = marked[k] = True
+    taken = list(marked)
+    for term in bold:
+        hit = _find(text, term, taken)
+        if hit:
+            for k in range(*hit):
+                bf[k] = taken[k] = True
     out: list[dict] = []
     for k, ch in enumerate(text):
         if out and out[-1]["b"] == bf[k] and out[-1]["i"] == itf[k]:

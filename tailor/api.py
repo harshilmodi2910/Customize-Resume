@@ -27,7 +27,7 @@ from tailor.pipeline.match import Matcher
 from tailor.pipeline.rewrite import apply_bold, recheck_edit
 from tailor.pipeline.select import select
 from tailor.render.docx_render import RenderError
-from tailor.render.fit import export
+from tailor.render.fit import export, export_basename
 from tailor.render.pdf import PdfError
 from tailor.store import Store, StoreError
 
@@ -257,9 +257,7 @@ def create_app(settings: Settings | None = None,
     @app.post("/api/runs/{run_id}/export")
     def do_export(run_id: str):
         t, m, d = load(run_id)
-        name = re.sub(r"[^A-Za-z0-9]+", "_", m.contact.name).strip("_") or "Resume"
-        company = re.sub(r"[^A-Za-z0-9]+", "_", t.company).strip("_")
-        base = f"{name}_Resume" + (f"_{company}" if company else "")
+        base = export_basename(m, t)
         for old in list(d.glob("*.docx")) + list(d.glob("*.pdf")):
             old.unlink()
         t.dropped_ids = []

@@ -230,3 +230,23 @@ def audit_docx(path: Path, tokens: LayoutTokens, title: str, report: AuditReport
                "page size and margins match the master; every paragraph and run uses formatting "
                "copied from your docx" if same_page and not off
                else f"page match={same_page}; {off} paragraph or run format(s) not in your docx")
+
+
+def audit_content(path: Path, report: AuditReport) -> None:
+    """Checks on the words and lines themselves: empty bullets, dashes, stranded headings."""
+    doc = Document(str(path))
+    paras = doc.paragraphs
+    empty = sum(1 for p in paras if xpath(p._p, "./w:pPr/w:numPr") and not p.text.strip())
+    report.add("no_empty_bullets", empty == 0,
+               "every bullet has text" if empty == 0 else f"{empty} empty bullet(s)")
+    text = "\n".join(p.text for p in paras)
+    dashes = text.count("\u2014") + text.count("\u2013")
+    report.add("no_em_dashes", dashes == 0,
+               "no em or en dashes" if dashes == 0 else f"{dashes} em/en dash(es) in the text")
+    loose = [p.text.split("\t")[0][:40] for p in paras
+             if p.text.strip() and not xpath(p._p, "./w:pPr/w:numPr")
+             and xpath(p._p, "./w:pPr/w:jc[@w:val='center']") and not p.paragraph_format.keep_with_next]
+    report.add("headings_kept_with_next", not loose,
+               "section headings stay with the line below, so none ends a page" if not loose
+               else f"not kept with next: {', '.join(loose)}")
+

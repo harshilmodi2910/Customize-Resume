@@ -122,3 +122,29 @@ def test_missing_font_stops_with_its_name(tmp_path):
     with pytest.raises(FontError) as e:
         check_fonts(path, pdf)
     assert "Nosuchfont Grotesk" in str(e.value) and "Install" in str(e.value)
+
+
+def test_bold_keyword_never_breaks_an_italic_phrase():
+    segs = segments("including Wireshark Packet Filtering.", bold=["Wireshark"],
+                    italic=["Wireshark Packet Filtering"])
+    assert not any(s["b"] for s in segs)
+    assert {"t": "Wireshark Packet Filtering", "b": False, "i": True} in segs
+
+
+def test_content_audit(tmp_path, lexicon):
+    from tailor.models import AuditReport
+    from tailor.render.clean import audit_content
+
+    src = build(tmp_path / "master.docx")
+    master = import_docx(src, lexicon).master
+    t = untailored(master)
+    out = render_docx(t, master, tmp_path / "ok.docx", template=ensure_template(src, tmp_path / "tpl"))
+    good = AuditReport()
+    audit_content(out, good)
+    assert good.passed, good.checks
+
+    t.bullets[0].final_text = "Triaged alerts — fast"
+    bad_doc = render_docx(t, master, tmp_path / "bad.docx", template=ensure_template(src, tmp_path / "tpl"))
+    bad = AuditReport()
+    audit_content(bad_doc, bad)
+    assert not next(c for c in bad.checks if c.check == "no_em_dashes").passed

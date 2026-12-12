@@ -1,0 +1,29 @@
+SOC Analyst I (Tier 1/2)
+Harborline Health Systems (fictional sample) - Reston, VA (Hybrid)
+
+About the role
+Harborline's Security Operations Center protects 14 hospitals and 40,000 endpoints around the clock. As a SOC Analyst you will monitor, triage and investigate security alerts, escalate confirmed incidents and help tune our detections.
+
+What you will do
+- Monitor and triage alerts from our SIEM (Splunk) and EDR platform, and escalate confirmed incidents per runbooks.
+- Investigate suspicious activity across endpoint, network and identity logs (Windows event logs, Sysmon, firewall, DNS, Active Directory).
+- Analyze network traffic with Wireshark and tcpdump during investigations.
+- Map attacker behavior to the MITRE ATT&CK framework and document findings in tickets.
+- Support vulnerability management by reviewing Nessus and Nmap scan results and tracking remediation.
+- Write and maintain playbooks and incident documentation.
+- Automate repetitive triage tasks with Python or PowerShell.
+- Participate in a shift rotation, including some weekends.
+
+What you bring
+- Bachelor's or Master's degree in Cybersecurity, Computer Science, or a related field, or equivalent experience.
+- 1 to 3 years of experience in a SOC, NOC, or IT security role.
+- Working knowledge of TCP/IP, DNS, DHCP, firewalls, VPNs and common attack techniques.
+- Hands-on experience with a SIEM (Splunk, Wazuh, QRadar, or Sentinel).
+- Familiarity with incident response processes (NIST SP 800-61).
+- CompTIA Security+ required; CySA+ or GCIH a plus.
+- Clear written communication and calm under pressure.
+
+Nice to have
+- Experience with Microsoft Defender for Endpoint or CrowdStrike Falcon.
+- Exposure to cloud security in AWS or Azure.
+- Home lab or CTF experience.

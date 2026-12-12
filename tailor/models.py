@@ -44,6 +44,10 @@ class ParaStyle(BaseModel):
     last_space_after: float | None = None
     line_rule: Literal["multiple", "at_least", "exact"] | None = None
     line_value: float | None = None  # a multiple, or points for at_least and exact
+    # Word's "don't add space between paragraphs of the same style".
+    contextual_spacing: bool = False
+    before_auto: bool = False  # Word "Auto" spacing before
+    after_auto: bool = False
     left_indent: float | None = None
     hanging_indent: float | None = None
     style_name: str | None = None  # paragraph style in the source docx
@@ -151,6 +155,7 @@ class Education(BaseModel):
     degree: str
     location: str | None = None
     right_text: str | None = None  # e.g. "GPA: 3.67 | December 2026"
+    right_spans: list[Span] = []  # formatting of right_text; used while its text still matches
     details: list[Bullet] = []
 
 

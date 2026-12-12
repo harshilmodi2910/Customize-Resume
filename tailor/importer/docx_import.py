@@ -289,7 +289,13 @@ def import_docx(path: str | Path, lexicon: Lexicon, lint_rules: LintRules | None
                 education[-1].location = right
                 book.add("edu_school", Sample(p, _roles_for(p, left, right)))
             else:
-                education.append(Education(source_id="", institution="", degree=left, right_text=right))
+                spans: list[Span] = []
+                if right:
+                    gap = re.search(r"\t+|\s{3,}", raw)
+                    if gap:
+                        spans = _spans(p, gap.end(), len(raw))
+                education.append(Education(source_id="", institution="", degree=left, right_text=right,
+                                           right_spans=spans))
                 book.add("edu_degree", Sample(p, _roles_for(p, left, right)))
 
         elif section == "certifications":

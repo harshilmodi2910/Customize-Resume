@@ -187,7 +187,24 @@ class StyleResolver:
             line_rule, line_value = "multiple", float(line)
 
         num_ids = xpath(p._p, "./w:pPr/w:numPr/w:numId/@w:val")
+
+        def on(val: str | None) -> bool:
+            return val not in ("0", "false", "off")
+
+        # contextualSpacing: the paragraph's own setting wins, then its style chain.
+        contextual = None
+        for el in [p._p] + [st.element for st in self._style_chain(p.style)]:
+            found = xpath(el, "./w:pPr/w:contextualSpacing")
+            if found:
+                contextual = on(found[0].get(qn("w:val")))
+                break
+        spacing = (xpath(p._p, "./w:pPr/w:spacing") or [None])[0]
+        before_auto = spacing is not None and on(spacing.get(qn("w:beforeAutospacing"), "0"))
+        after_auto = spacing is not None and on(spacing.get(qn("w:afterAutospacing"), "0"))
         return ParaStyle(
+            contextual_spacing=bool(contextual),
+            before_auto=before_auto,
+            after_auto=after_auto,
             alignment=_ALIGN.get(align, "left"),
             space_before=sb.pt if sb is not None else self._default_spacing("before"),
             space_after=sa.pt if sa is not None else self._default_spacing("after"),
@@ -245,5 +262,10 @@ def part_sha(part) -> str | None:
 
     if part is None:
         return None
-    blob = etree.tostring(part.element, method="c14n")
+    # Revision ids (w:rsid*) are editing noise that export strips, so ignore them.
+    el = etree.fromstring(etree.tostring(part.element))
+    for node in el.iter():
+        for attr in [a for a in node.attrib if "rsid" in a]:
+            del node.attrib[attr]
+    blob = etree.tostring(el, method="c14n")
     return hashlib.sha256(blob).hexdigest()

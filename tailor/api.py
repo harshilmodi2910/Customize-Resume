@@ -14,6 +14,7 @@ from typing import Callable, Literal
 from fastapi import Body, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.types import Scope
 from pydantic import BaseModel, Field
 
 from tailor import ROOT
@@ -29,6 +30,19 @@ from tailor.render.docx_render import RenderError
 from tailor.render.fit import export
 from tailor.render.pdf import PdfError
 from tailor.store import Store, StoreError
+
+
+class NoCacheStaticFiles(StaticFiles):
+    """Static files the browser must revalidate on every load.
+
+    Without this the browser caches the UI's CSS and JS modules heuristically and
+    keeps showing an old UI after an update. The ETag still makes repeat loads cheap.
+    """
+
+    async def get_response(self, path: str, scope: Scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 class NewRun(BaseModel):
@@ -273,7 +287,7 @@ def create_app(settings: Settings | None = None,
     # ----- UI -----
     ui_dir = ROOT / "ui"
     if ui_dir.exists():
-        app.mount("/ui", StaticFiles(directory=ui_dir, html=True), name="ui")
+        app.mount("/ui", NoCacheStaticFiles(directory=ui_dir, html=True), name="ui")
 
         @app.get("/", include_in_schema=False)
         def root():

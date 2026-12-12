@@ -1,0 +1,27 @@
+# Main settings. Paths are relative to the repo root.
+
+[paths]
+master_docx = "data/master/Resume_Modi.docx"
+master_json = "data/master/master_resume.json"
+runs_dir = "data/runs"
+cache_dir = "data/cache"
+
+[llm]
+provider = "openrouter"
+base_url = "https://openrouter.ai/api/v1"
+# Confirmed with `tailor check-llm`. Any OpenRouter model id works here.
+model = "nvidia/nemotron-nano-9b-v2:free"
+temperature = 0
+seed = 7
+timeout_seconds = 90
+
+[render]
+max_pages = 2
+# Leave empty to autodetect LibreOffice.
+soffice_path = ""
+# Floors for the fit loop: never drop below these.
+min_bullets_per_role = 2
+
+[export]
+# Written into the PDF and docx title. "{name}" is replaced with your name.
+title = "{name} Resume"

@@ -1,0 +1,62 @@
+# Writing rules for bullets. Edit freely; matching ignores case.
+
+# Characters that may not appear in a bullet.
+banned_chars = ["—", "–"]  # em dash, en dash
+
+# Phrases that may not appear anywhere in a bullet.
+banned_phrases = [
+    "responsible for",
+    "assisted with",
+    "assisted in",
+    "helped to",
+    "helped with",
+    "worked on",
+    "duties included",
+    "tasked with",
+]
+
+# Buzzwords. Matched as whole words.
+buzzwords = [
+    "robust",
+    "leverage",
+    "leveraged",
+    "leveraging",
+    "seamless",
+    "seamlessly",
+    "synergy",
+    "synergies",
+    "spearheaded",
+    "spearheading",
+    "cutting-edge",
+    "best-in-class",
+    "world-class",
+    "game-changing",
+    "innovative",
+    "dynamic",
+    "passionate",
+    "results-driven",
+    "detail-oriented",
+    "go-getter",
+    "rockstar",
+    "ninja",
+    "utilize",
+    "utilized",
+    "utilizing",
+    "holistic",
+    "paradigm",
+    "disruptive",
+    "thought leader",
+    "move the needle",
+    "state-of-the-art",
+]
+
+[variety]
+# The same first verb may not start two bullets in one role.
+max_same_verb_per_role = 1
+# Across the whole resume, one first verb may start at most this many bullets.
+max_same_verb_total = 2
+# Flag a role when more than this share of its bullets open the same way.
+max_same_opening_share = 0.5
+
+[bold]
+max_per_bullet = 2

@@ -1,0 +1,12 @@
+# Industry frameworks that may be suggested on the Fit screen.
+# These are suggestions only. Nothing here reaches a resume unless you approve it.
+
+[industries]
+finance = ["PCI DSS", "SOX", "GLBA", "FFIEC", "NIST CSF"]
+healthcare = ["HIPAA", "HITRUST", "HL7", "FHIR"]
+government = ["NIST RMF", "NIST SP 800-53", "FedRAMP", "FISMA", "CMMC"]
+technology = ["ISO 27001", "SOC 2", "NIST CSF", "OWASP Top 10"]
+retail = ["PCI DSS", "GDPR", "CCPA"]
+energy = ["NERC CIP", "IEC 62443"]
+education = ["FERPA"]
+general = ["ISO 27001", "SOC 2", "GDPR"]

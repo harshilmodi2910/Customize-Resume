@@ -1,0 +1,34 @@
+# This repo is public. Personal data and secrets stay out of it.
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Personal data: master resume, drafts, runs, LLM cache
+data/
+resume/
+Resume/
+
+# Generated output
+out/
+*.docx
+*.pdf
+!tests/fixtures/**/*.docx
+!docs/screenshots/**
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+~$*

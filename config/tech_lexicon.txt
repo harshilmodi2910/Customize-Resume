@@ -1,0 +1,157 @@
+# Known tools, languages, platforms, certifications and frameworks.
+# The validator uses this list to spot a tool or skill that a rewrite added.
+# One term per line. Aliases go on the same line after "=", separated by "|".
+# Lines starting with # are ignored. Matching ignores case.
+
+Python
+Java
+JavaScript = JS
+TypeScript = TS
+Go = Golang
+Rust
+C++ = cpp
+C#
+Ruby
+PHP
+Kotlin
+Swift
+Scala
+R
+SQL
+Bash
+PowerShell
+HTML
+CSS
+React = React.js | ReactJS
+Angular
+Vue = Vue.js
+Next.js = NextJS
+Node.js = Node | NodeJS
+Express = Express.js
+Django
+Flask
+FastAPI
+Spring = Spring Boot
+.NET = dotnet
+GraphQL
+REST = RESTful
+gRPC
+Kafka = Apache Kafka
+RabbitMQ
+Spark = Apache Spark
+Hadoop
+Airflow = Apache Airflow
+dbt
+Pandas
+NumPy
+scikit-learn = sklearn
+TensorFlow
+PyTorch
+Keras
+LangChain
+OpenAI
+LLM = LLMs
+PostgreSQL = Postgres
+MySQL
+MongoDB
+Redis
+Elasticsearch
+DynamoDB
+Snowflake
+BigQuery
+Redshift
+Oracle
+SQL Server = MSSQL
+AWS = Amazon Web Services
+Azure = Microsoft Azure
+GCP = Google Cloud | Google Cloud Platform
+Docker
+Kubernetes = K8s
+Terraform
+Ansible
+Jenkins
+GitHub Actions
+GitLab CI
+CircleCI
+Git
+Linux
+Windows Server
+Splunk
+Datadog
+Prometheus
+Grafana
+ELK
+Wireshark
+Nmap
+Metasploit
+Burp Suite
+Nessus
+Qualys
+CrowdStrike
+SIEM
+SOAR
+EDR
+IAM
+Okta
+Active Directory = AD
+Jira
+Confluence
+Tableau
+Power BI = PowerBI
+Excel
+Figma
+Salesforce
+SAP
+ServiceNow
+Agile
+Scrum
+Kanban
+CI/CD
+Microservices
+Serverless
+Lambda = AWS Lambda
+EC2
+S3
+CloudFormation
+# Certifications
+CISSP
+CISM
+CISA
+CEH
+OSCP
+Security+ = CompTIA Security+
+Network+ = CompTIA Network+
+CCNA
+CCNP
+PMP
+CSM = Certified ScrumMaster
+AWS Certified Solutions Architect
+AWS Certified Cloud Practitioner
+AZ-900
+AZ-104
+CKA
+CKAD
+# Frameworks and standards
+PCI DSS = PCI-DSS | PCI
+HIPAA
+SOX = Sarbanes-Oxley
+GLBA
+FFIEC
+GDPR
+CCPA
+FERPA
+ISO 27001 = ISO/IEC 27001
+SOC 2 = SOC2
+NIST CSF
+NIST RMF
+NIST SP 800-53 = NIST 800-53
+FedRAMP
+FISMA
+CMMC
+HITRUST
+HL7
+FHIR
+OWASP = OWASP Top 10
+MITRE ATT&CK = MITRE ATTACK
+NERC CIP
+IEC 62443

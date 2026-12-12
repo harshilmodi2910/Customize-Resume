@@ -16,25 +16,61 @@ from pydantic import BaseModel, ConfigDict, Field
 # ---------- Layout (read from the master docx, then locked) ----------
 
 
-class TextStyle(BaseModel):
-    """How one kind of paragraph looks. Sizes are in points."""
+class RunStyle(BaseModel):
+    """Character formatting, fully resolved (no inheritance left). Sizes in points."""
 
     model_config = ConfigDict(frozen=True)
 
-    font: str | None = None
-    size: float | None = None
+    font: str = "Calibri"
+    size: float = 10.0
     bold: bool = False
     italic: bool = False
     all_caps: bool = False
-    color: str | None = None  # hex like "1F2937", None means automatic
+    underline: bool = False
+    color: str | None = None  # hex like "1F2937"; None means automatic
+    char_style: str | None = None  # e.g. "Hyperlink"
+
+
+class ParaStyle(BaseModel):
+    """Paragraph formatting for one kind of line. Lengths in points."""
+
+    model_config = ConfigDict(frozen=True)
+
+    alignment: Literal["left", "center", "right", "justify"] = "left"
     space_before: float = 0.0
     space_after: float = 0.0
-    line_spacing: float | None = None  # multiple, e.g. 1.0
-    left_indent: float = 0.0
-    first_line_indent: float = 0.0
-    alignment: Literal["left", "center", "right", "justify"] = "left"
+    # Spacing on the first and last line of a group (first bullet of a role, and so on).
+    first_space_before: float | None = None
+    last_space_after: float | None = None
+    line_rule: Literal["multiple", "at_least", "exact"] | None = None
+    line_value: float | None = None  # a multiple, or points for at_least and exact
+    left_indent: float | None = None
+    hanging_indent: float | None = None
     style_name: str | None = None  # paragraph style in the source docx
-    border_bottom: bool = False  # rule under section headings
+    num_id: int | None = None  # numbering (bullet) definition in the source docx
+    # Run formats by role in the line: "main" text, bold "label", right-side "meta".
+    runs: dict[str, RunStyle] = {}
+
+    def run(self, key: str) -> RunStyle:
+        return self.runs.get(key) or self.runs.get("main") or RunStyle()
+
+
+# Kinds of line the renderer knows how to write.
+LineKind = Literal[
+    "section_heading",
+    "summary",
+    "skill_line",
+    "role_title",
+    "role_company",
+    "role_bullet",
+    "project_header",
+    "project_bullet",
+    "project_inline",
+    "edu_degree",
+    "edu_school",
+    "edu_detail",
+    "cert_line",
+]
 
 
 class LayoutTokens(BaseModel):
@@ -48,21 +84,22 @@ class LayoutTokens(BaseModel):
     margin_bottom: float = 36.0
     margin_left: float = 36.0
     margin_right: float = 36.0
-    default_font: str = "Calibri"
-    default_size: float = 10.5
-    name: TextStyle = TextStyle()
-    contact: TextStyle = TextStyle()
-    section_heading: TextStyle = TextStyle()
-    role_header: TextStyle = TextStyle()
-    role_meta: TextStyle = TextStyle()  # dates, location
-    bullet: TextStyle = TextStyle()
-    body: TextStyle = TextStyle()  # summary, skills lines, plain text
+    styles: dict[str, ParaStyle] = {}
     bullet_glyph: str = "•"
-    bullet_num_id: int | None = None  # numbering definition reused from the source docx
-    date_tab_stop: float | None = None  # right tab for dates, in points
     has_header: bool = False
     has_footer: bool = False
+    # sha256 of the header and footer XML in the source docx. Export checks that the
+    # output carries the same header and footer and nothing else.
+    header_sha: str | None = None
+    footer_sha: str | None = None
     source_docx: str | None = None  # style base for rendering
+
+    @property
+    def text_width(self) -> float:
+        return self.page_width - self.margin_left - self.margin_right
+
+    def style(self, kind: str) -> ParaStyle:
+        return self.styles.get(kind) or ParaStyle()
 
 
 # ---------- Master resume ----------
@@ -76,6 +113,14 @@ class Contact(BaseModel):
     links: list[str] = []
 
 
+class Span(BaseModel):
+    """A piece of text with its own bold or italic, used to keep header lines exact."""
+
+    text: str
+    bold: bool = False
+    italic: bool = False
+
+
 class Bullet(BaseModel):
     source_id: str
     text: str
@@ -86,16 +131,17 @@ class Role(BaseModel):
     title: str
     company: str
     location: str | None = None
-    start: str | None = None
-    end: str | None = None
+    dates: str | None = None  # as written, e.g. "April 2024 - January 2025"
     bullets: list[Bullet] = []
 
 
 class Project(BaseModel):
     source_id: str
-    name: str
-    subtitle: str | None = None  # tech line or link shown next to the name
-    date: str | None = None
+    name: str  # the whole left side of the header line, as written
+    name_spans: list[Span] = []  # formatting of name; used while its text still matches
+    right_text: str | None = None  # e.g. "GitHub Link" or a date
+    link: str | None = None  # URL behind right_text
+    inline: bool = False  # name and one line of text share a paragraph
     bullets: list[Bullet] = []
 
 
@@ -104,7 +150,7 @@ class Education(BaseModel):
     institution: str
     degree: str
     location: str | None = None
-    date: str | None = None
+    right_text: str | None = None  # e.g. "GPA: 3.67 | December 2026"
     details: list[Bullet] = []
 
 
@@ -112,7 +158,7 @@ class Certification(BaseModel):
     source_id: str
     name: str
     issuer: str | None = None
-    date: str | None = None
+    date: str | None = None  # as written, e.g. "Issued Sep 2026"
 
 
 class Skill(BaseModel):
@@ -124,14 +170,21 @@ class Skill(BaseModel):
     evidence: list[str] = []
 
 
+SectionKey = Literal["summary", "skills", "experience", "projects", "education", "certifications"]
+
+
 class SectionOrder(BaseModel):
     """Order of sections as they appear in the master docx."""
 
-    sections: list[
-        Literal["summary", "skills", "experience", "projects", "education", "certifications"]
-    ] = ["summary", "skills", "experience", "projects", "education", "certifications"]
+    sections: list[SectionKey] = [
+        "summary", "education", "skills", "experience", "certifications", "projects"
+    ]
     # Heading text exactly as written in the master, keyed by section.
     headings: dict[str, str] = {}
+    # Skill categories in master order, e.g. "Cloud Security & Infrastructure".
+    skill_categories: list[str] = []
+    # Categories shown last regardless of relevance (soft skills, languages).
+    pinned_last: list[str] = []
 
 
 class MasterResume(BaseModel):

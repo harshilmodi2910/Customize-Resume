@@ -178,3 +178,12 @@ def test_export_and_downloads(env):
     assert client.get(f"/api/runs/{rid}/files/json").json()["run_id"] == rid
     assert client.delete(f"/api/runs/{rid}").status_code == 200
     assert client.get("/api/runs").json() == []
+
+
+def test_ui_is_served(env):
+    client, _, _ = env
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code in (302, 307) and r.headers["location"] == "/ui/"
+    for path in ["/ui/", "/ui/css/app.css", "/ui/js/app.js", "/ui/js/dom.js"] + \
+            [f"/ui/js/screens/{s}.js" for s in ("master", "new", "fit", "review", "export", "history")]:
+        assert client.get(path).status_code == 200, path

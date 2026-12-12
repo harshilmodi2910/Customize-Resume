@@ -113,8 +113,8 @@ js/
 ### Local Development
 1. Clone the repository:
    ```bash
-   git clone https://github.com/yourusername/ai-resume-customizer.git
-   cd ai-resume-customizer
+   git clone https://github.com/sanketmuchhala/Customize-Resume.git
+   cd Customize-Resume
    ```
 
 2. Open `index.html` in a modern web browser
@@ -377,9 +377,9 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 - **Email**: Contact for business inquiries
 
 ### Community
-- **GitHub**: [Repository](https://github.com/yourusername/ai-resume-customizer)
-- **Discussions**: [GitHub Discussions](https://github.com/yourusername/ai-resume-customizer/discussions)
-- **Issues**: [Bug Reports](https://github.com/yourusername/ai-resume-customizer/issues)
+- **GitHub**: [Repository](https://github.com/sanketmuchhala/Customize-Resume)
+- **Discussions**: [GitHub Discussions](https://github.com/sanketmuchhala/Customize-Resume/discussions)
+- **Issues**: [Bug Reports](https://github.com/sanketmuchhala/Customize-Resume/issues)
 
 ---
 

@@ -307,6 +307,20 @@ dialog .dlg-body { padding: 16px 20px; max-height: 60vh; overflow: auto; display
 dialog .dlg-foot { padding: 14px 20px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; }
 .check-row { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; font-weight: 400; color: var(--ink); font-size: 14px; }
 
+/* Floating bar shown while the master has unsaved edits. */
+.savebar {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 15;
+  display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 18px; border-radius: 999px;
+  background: var(--ink); color: var(--bg); box-shadow: 0 10px 30px -10px rgba(0,0,0,.45); font-size: 14px;
+  animation: rise .18s ease-out;
+}
+.savebar button.ghost { color: var(--bg); opacity: .8; }
+.savebar button.ghost:hover { background: color-mix(in srgb, var(--bg) 14%, transparent); color: var(--bg); opacity: 1; }
+.savebar .kbd-hint { opacity: .55; font-family: var(--mono); font-size: 11px; }
+@keyframes rise { from { transform: translate(-50%, 12px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .savebar { animation: none; } }
+@media (max-width: 560px) { .savebar .kbd-hint { display: none; } }
+
 /* ---------- History ---------- */
 table.runs { width: 100%; border-collapse: collapse; font-size: 14px; }
 table.runs th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; padding: 10px 12px; border-bottom: 1px solid var(--line); }

@@ -14,6 +14,15 @@ window.addEventListener("hashchange", e => {
   }
 }, true);
 
+// Ctrl+S / Cmd+S saves while the editor is open. Set by renderEditor, cleared on leave.
+let saveShortcut = null;
+window.addEventListener("keydown", e => {
+  if (saveShortcut && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && location.hash === "#/master") {
+    e.preventDefault();
+    saveShortcut();
+  }
+});
+
 export async function render(view) {
   const token = currentToken();
   const status = await refreshStatus();
@@ -90,7 +99,7 @@ function showDiff(out, view) {
 // ---------- editor ----------
 
 function renderEditor(view, m, isDraft, status, notes = []) {
-  const markDirty = () => { dirty = true; saveBtn.disabled = false; };
+  const markDirty = () => { dirty = true; saveBtn.disabled = false; savebar.hidden = false; };
   const allIds = () => {
     const ids = new Set(m.skills.map(s => s.source_id));
     if (m.summary) ids.add(m.summary.source_id);
@@ -314,11 +323,24 @@ function renderEditor(view, m, isDraft, status, notes = []) {
     const out = await withBusy(saveBtn, "Saving", () => api("/api/master", { method: "PUT", body: m }));
     if (!out) return;
     dirty = false;
+    savebar.hidden = true;
     for (const w of out.warnings) toast(w);
     toast(isDraft ? "Saved. This is now your master resume." : "Master saved");
     if (isDraft) render(view);
     else { saveBtn.disabled = true; drawSkills(); }
   });
+
+  saveShortcut = () => { if (!saveBtn.disabled) saveBtn.click(); };
+  const barSave = h("button.accent.small", { type: "button", onclick: () => saveBtn.click() }, "Save");
+  const savebar = h("div.savebar", { role: "status", hidden: true },
+    h("span", "Unsaved changes"),
+    h("span.small.kbd-hint", "Ctrl+S"),
+    h("button.ghost.small", { type: "button", onclick: () => {
+      if (!confirm("Discard your unsaved changes and reload the saved master?")) return;
+      dirty = false;
+      render(view);
+    } }, "Discard"),
+    barSave);
 
   function check() {
     const out = [];
@@ -359,5 +381,6 @@ function renderEditor(view, m, isDraft, status, notes = []) {
         h("ul.notes-list", { style: { marginTop: "6px" } }, notes.map(n => h("li", n.where ? `${n.where}: ${n.message}` : n.message)))),
       contact,
       order.map(k => bySection[k]),
-      h("p.small.muted", "Fonts, sizes, margins and spacing come from your .docx and are locked. To change them, edit the .docx and re-import.")));
+      h("p.small.muted", "Fonts, sizes, margins and spacing come from your .docx and are locked. To change them, edit the .docx and re-import.")),
+    savebar);
 }

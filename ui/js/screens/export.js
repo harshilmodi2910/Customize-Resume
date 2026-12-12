@@ -54,7 +54,7 @@ export async function render(view, runId) {
     }
 
     const preview = hasPdf
-      ? h("iframe.preview", { title: "PDF preview", src: `/api/runs/${runId}/files/pdf?inline=true&v=${Date.now()}` })
+      ? h("iframe.preview", { title: "PDF preview", src: `/api/runs/${runId}/files/pdf?inline=true&v=${Date.now()}#navpanes=0&view=FitH` })
       : h("div.card.empty", h("h2", "No PDF preview"), h("p", "LibreOffice was not found, so only the .docx was made."));
 
     mount(body, h("div.export-grid",
@@ -74,12 +74,14 @@ export async function render(view, runId) {
         dropped.length > 0 && h("div.note.warn",
           h("strong", `Trimmed to fit: ${dropped.length} line${dropped.length === 1 ? "" : "s"} left out`),
           h("div.mono", { style: { marginTop: "6px" } }, dropped.join(", "))),
-        h("div.card",
-          h("div.card-head", h("h2", "Audit"), h("span.spacer"),
+        h("details.card.audit", { open: failed > 0 },
+          h("summary.card-head", h("h2", "Audit"), h("span.spacer"),
             h("span.pill", { class: failed ? "bad" : "ok" }, failed ? `${failed} failed` : "All passed")),
-          h("ul.checks", checks.map(c => h("li",
-            h("span.ico", { class: c.passed ? "ok" : "bad", "aria-label": c.passed ? "Passed" : "Failed" }, c.passed ? "✓" : "✕"),
-            h("div", h("div.name", CHECK_NAMES[c.check] || sentence(c.check)), c.detail && h("div.detail", c.detail)))))))));
+          h("ul.checks",
+            // Failures first, so they are the first thing seen when the list opens.
+            [...checks].sort((a, b) => a.passed - b.passed).map(c => h("li",
+              h("span.ico", { class: c.passed ? "ok" : "bad", "aria-label": c.passed ? "Passed" : "Failed" }, c.passed ? "✓" : "✕"),
+              h("div", h("div.name", CHECK_NAMES[c.check] || sentence(c.check)), c.detail && h("div.detail", c.detail)))))))));
   }
 
   go.addEventListener("click", async () => {

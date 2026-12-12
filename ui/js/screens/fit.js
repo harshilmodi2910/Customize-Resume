@@ -62,10 +62,10 @@ export async function render(view, runId) {
         h("select", { onchange: e => save({}, { [item.term]: e.target.value }) },
           [...new Set([item.category, ...categories].filter(Boolean))].map(c => h("option", { value: c, selected: c === item.category }, c))))
       : null;
-    return h("div.decision",
+    return h("div.decision", { class: item.decision },
       h("div",
         h("div.row", { style: { gap: "8px" } }, h("span.term", item.term), h("span.pill", item.kind)),
-        h("p.small.muted", why),
+        h("p.small.muted.why", why),
         cat),
       seg);
   }

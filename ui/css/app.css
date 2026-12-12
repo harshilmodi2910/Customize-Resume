@@ -117,6 +117,8 @@ p { margin: 0; }
 .card.flat { box-shadow: none; }
 .card-head { display: flex; align-items: center; gap: 4px 10px; margin-bottom: 14px; flex-wrap: wrap; }
 .muted { color: var(--muted); }
+.warn-text { color: var(--warn) !important; }
+::placeholder { color: var(--muted); opacity: .7; }
 .small { font-size: 13px; }
 .mono { font-family: var(--mono); font-size: 12px; }
 

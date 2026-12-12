@@ -18,8 +18,8 @@ export async function render(view) {
 
   // Keep what was typed if the user leaves and comes back.
   const saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "{}");
-  const company = h("input", { type: "text", name: "company", maxLength: 120, autocomplete: "off", value: saved.company || "" });
-  const role = h("input", { type: "text", name: "role_title", maxLength: 120, autocomplete: "off", value: saved.role_title || "" });
+  const company = h("input", { type: "text", name: "company", maxLength: 120, autocomplete: "off", value: saved.company || "", placeholder: "e.g. Acme Corp" });
+  const role = h("input", { type: "text", name: "role_title", maxLength: 120, autocomplete: "off", value: saved.role_title || "", placeholder: "e.g. Security Analyst" });
   const industry = h("select", { name: "industry" },
     h("option", { value: "" }, "Detect from the job description"),
     industries.map(i => h("option", { value: i, selected: saved.industry === i }, labelOf(i))));
@@ -29,13 +29,25 @@ export async function render(view) {
   const updateCount = () => {
     const words = jd.value.trim() ? jd.value.trim().split(/\s+/).length : 0;
     count.textContent = `${words.toLocaleString()} words`;
+    count.classList.toggle("warn-text", words > 0 && words < 60);
+    count.title = words > 0 && words < 60 ? "That looks short. Paste the whole posting for the best match." : "";
+    clear.hidden = !(company.value || role.value || industry.value || jd.value);
   };
+  const clear = h("button.ghost.small", { type: "button", onclick: () => {
+    company.value = role.value = industry.value = jd.value = "";
+    sessionStorage.removeItem(DRAFT_KEY);
+    updateCount();
+    company.focus();
+  } }, "Clear");
   const persist = () => sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
     company: company.value, role_title: role.value, industry: industry.value, jd: jd.value }));
   for (const el of [company, role, industry, jd]) el.addEventListener("input", () => { persist(); updateCount(); });
   updateCount();
 
-  const go = h("button.primary", { type: "submit", disabled: status && !status.api_key }, "Analyze");
+  const go = h("button.primary", { type: "submit", disabled: status && !status.api_key, title: "Ctrl+Enter" }, "Analyze");
+  jd.addEventListener("keydown", e => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !go.disabled) { e.preventDefault(); form.requestSubmit(); }
+  });
   const form = h("form.stack", {
     onsubmit: async e => {
       e.preventDefault();
@@ -58,7 +70,7 @@ export async function render(view) {
     h("div.row",
       h("p.small.muted", { style: { maxWidth: "62ch" } },
         "The job description is only used to pull out skills and keywords. It is never sent along with your resume text, and nothing it says can add claims to your resume."),
-      h("span.spacer"), go));
+      h("span.spacer"), clear, go));
 
   mount(view,
     pageHead("New application", "Paste a job description. You will see how well your master resume fits and decide on any missing skills before anything is rewritten."),

@@ -101,19 +101,30 @@ export function spinner(text) {
  * Run an async action with a button disabled and its label swapped for a spinner.
  * Errors become a red toast; the result (or undefined on error) is returned.
  */
-export async function withBusy(button, label, fn) {
+export async function withBusy(button, label, fn, errorHost = null) {
   const old = [...button.childNodes];
   button.disabled = true;
   if (label) mount(button, h("span.spinner", { "aria-hidden": "true" }), label);
+  if (errorHost) mount(errorHost);
   try {
     return await fn();
   } catch (e) {
-    toast(e.message || String(e), "bad");
+    // Long messages (a missing font, LibreOffice, OpenRouter) stay on the page; short ones toast.
+    if (errorHost) mount(errorHost, errorNote(e));
+    else toast(e.message || String(e), "bad");
     return undefined;
   } finally {
     button.disabled = false;
     mount(button, old);
   }
+}
+
+/** A red note that stays until dismissed, for errors the user has to act on. */
+export function errorNote(e) {
+  const note = h("div.note.bad", { role: "alert" },
+    h("div.msg", h("strong", "That did not work. "), e.message || String(e)),
+    h("button.ghost.small", { type: "button", "aria-label": "Dismiss", onclick: () => note.remove() }, "Dismiss"));
+  return note;
 }
 
 export function pageHead(title, lede, ...actions) {

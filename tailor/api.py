@@ -6,12 +6,14 @@ through app.state.llm_factory, so tests can swap in a fake.
 
 from __future__ import annotations
 
+import logging
 import re
 import shutil
 from pathlib import Path
 from typing import Callable, Literal
 
 from fastapi import Body, FastAPI, File, HTTPException, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
@@ -23,13 +25,18 @@ from tailor.importer.docx_import import carry_ids, import_docx
 from tailor.llm.base import CachedLLM, LLMError
 from tailor.models import BulletStatus, Decision, MasterResume
 from tailor.pipeline import run as pipeline
+from tailor.pipeline.run import JDError
 from tailor.pipeline.match import Matcher
 from tailor.pipeline.rewrite import apply_bold, recheck_edit
 from tailor.pipeline.select import select
 from tailor.render.docx_render import RenderError
 from tailor.render.fit import export, export_basename
-from tailor.render.pdf import PdfError
+from tailor.render.fonts import FontError
+from tailor.render.pdf import PdfError, page_image
+from tailor.template.build import TemplateError
 from tailor.store import Store, StoreError
+
+log = logging.getLogger("tailor")
 
 
 class NoCacheStaticFiles(StaticFiles):
@@ -106,15 +113,47 @@ def create_app(settings: Settings | None = None,
 
     @app.exception_handler(LLMError)
     async def _llm_error(_, exc: LLMError):
-        return JSONResponse({"detail": f"LLM call failed: {exc}"}, status_code=502)
+        return JSONResponse({"detail": str(exc)}, status_code=502)
+
+    @app.exception_handler(JDError)
+    async def _jd_error(_, exc: JDError):
+        return JSONResponse({"detail": str(exc)}, status_code=400)
 
     @app.exception_handler(RenderError)
     async def _render_error(_, exc: RenderError):
         return JSONResponse({"detail": str(exc)}, status_code=400)
 
+    @app.exception_handler(TemplateError)
+    async def _template_error(_, exc: TemplateError):
+        return JSONResponse({"detail": f"Could not build the template from your .docx: {exc}"}, status_code=400)
+
+    @app.exception_handler(FontError)
+    async def _font_error(_, exc: FontError):
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+
     @app.exception_handler(PdfError)
     async def _pdf_error(_, exc: PdfError):
-        return JSONResponse({"detail": str(exc)}, status_code=500)
+        return JSONResponse({"detail": "LibreOffice could not turn the resume into a PDF. Close any "
+                                       "LibreOffice windows that show an error and try again. If it keeps "
+                                       f"failing, reinstall LibreOffice. Details: {exc}"}, status_code=500)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error(_, exc: RequestValidationError):
+        msgs = []
+        for err in exc.errors():
+            field = str(err.get("loc", ["", ""])[-1])
+            if field == "jd":
+                msgs.append("The job description is too short or too long. Paste the whole posting "
+                            "(at least a few sentences, at most 60,000 characters).")
+            else:
+                msgs.append(f"{field.replace('_', ' ').capitalize()}: {err.get('msg', 'invalid value')}.")
+        return JSONResponse({"detail": " ".join(dict.fromkeys(msgs))}, status_code=422)
+
+    @app.exception_handler(Exception)
+    async def _unexpected(_, exc: Exception):
+        log.exception("Unexpected error")
+        return JSONResponse({"detail": f"Something went wrong on the server ({type(exc).__name__}: {exc}). "
+                                       f"The full error is in the terminal running the app."}, status_code=500)
 
     # ----- status and config -----
     @app.get("/api/status")
@@ -281,6 +320,19 @@ def create_app(settings: Settings | None = None,
         disposition = "inline" if inline else "attachment"
         return FileResponse(files[0], media_type=media, filename=files[0].name,
                             content_disposition_type=disposition)
+
+    @app.get("/api/runs/{run_id}/preview/{page}.png")
+    def preview(run_id: str, page: int):
+        """A page of the exported PDF as an image, so the preview works in every browser."""
+        _, _, d = load(run_id)
+        pdfs = sorted(d.glob("*.pdf"))
+        if not pdfs:
+            raise HTTPException(404, "No PDF yet. Export first.")
+        try:
+            img = page_image(pdfs[0], page, d / f".preview-{page}.png")
+        except IndexError as e:
+            raise HTTPException(404, str(e)) from e
+        return FileResponse(img, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     # ----- UI -----
     ui_dir = ROOT / "ui"

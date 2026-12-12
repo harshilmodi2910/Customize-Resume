@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from openai import APIStatusError, OpenAI
+from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
 from tailor.llm.base import LLMError, Message
 
@@ -46,8 +46,36 @@ class OpenAICompatibleProvider:
                 if e.status_code == 429 and attempt < 3:
                     time.sleep(2 ** attempt * 3)  # free models are rate-limited
                     continue
-                raise LLMError(f"{step}: {self.model} returned {e.status_code}: {e.message}") from e
-        raise LLMError(f"{step}: gave up after retries")
+                raise LLMError(plain_status(e.status_code, self.model, e.message)) from e
+            except APITimeoutError as e:
+                if attempt < 1:
+                    continue
+                raise LLMError(f"OpenRouter did not answer in time (model {self.model}). It may be busy; "
+                               f"try again in a minute.") from e
+            except APIConnectionError as e:
+                raise LLMError("Could not reach OpenRouter. Check your internet connection and try again.") from e
+        raise LLMError(f"{self.model} is rate-limited right now (free models often are). "
+                       f"Wait a minute and try again, or pick another model in config/settings.toml.")
+
+
+def plain_status(code: int, model: str, detail: str = "") -> str:
+    """A sentence a person can act on, for an HTTP error from OpenRouter."""
+    if code == 401:
+        return "OpenRouter rejected the API key. Check OPENROUTER_API_KEY in .env, then restart the app."
+    if code == 402:
+        return (f"Your OpenRouter account has no credit for {model}. Add credit, or choose a free model "
+                f"(ending in :free) in config/settings.toml. `tailor check-llm --list-free` lists them.")
+    if code == 403:
+        return f"OpenRouter refused the request for {model} (403). The prompt may have been flagged; try again."
+    if code == 404:
+        return (f"The model {model} is not available on OpenRouter. Pick another in config/settings.toml; "
+                f"`tailor check-llm --list-free` lists free ones.")
+    if code == 429:
+        return (f"{model} is rate-limited right now (free models often are). Wait a minute and try again, "
+                f"or pick another model in config/settings.toml.")
+    if code >= 500:
+        return f"OpenRouter or the model provider had a problem ({code}). Try again in a minute."
+    return f"OpenRouter returned an error ({code}) for {model}: {detail}"
 
 
 def make_provider(settings):

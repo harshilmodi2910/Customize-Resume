@@ -40,9 +40,17 @@ def _apply_selection(t: TailoredResume, master: MasterResume, matcher: Matcher) 
     return sel.ranked_terms
 
 
+class JDError(ValueError):
+    """The text given as a job description has nothing to tailor to."""
+
+
 def analyze(master: MasterResume, jd: str, llm: CachedLLM, settings: Settings, *,
             company: str = "", role_title: str = "", industry: str = "") -> TailoredResume:
     req, hidden_chars = extract.extract_requirements(llm, jd)
+    if not req.all_terms():
+        raise JDError("No skills, tools, certifications or keywords were found in that text, so there is "
+                      "nothing to tailor to. Check that you pasted the whole job posting, not just a link "
+                      "or the company blurb.")
     matcher = Matcher.from_requirements(req, settings.lexicon())
     fit_result = fit(master, matcher)
     chosen_industry = industry or req.industry

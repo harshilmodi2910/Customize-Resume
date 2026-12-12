@@ -188,3 +188,75 @@ def test_ui_is_served(env):
     for path in ["/ui/", "/ui/css/app.css", "/ui/js/app.js", "/ui/js/dom.js"] + \
             [f"/ui/js/screens/{s}.js" for s in ("master", "new", "fit", "review", "export", "history")]:
         assert client.get(path).status_code == 200, path
+
+
+# ---------- Plain error messages and the PDF preview ----------
+
+
+def test_text_that_is_not_a_job_description_gets_a_plain_message(env):
+    client, provider, _ = env
+    setup_master(client)
+    provider._responder["extract"] = lambda step, messages: {}
+    r = client.post("/api/runs", json={"jd": "Lorem ipsum dolor sit amet, consectetur adipiscing elit sed do."})
+    assert r.status_code == 400
+    assert "nothing to tailor to" in r.json()["detail"]
+
+
+def test_short_jd_gets_a_plain_message(env):
+    client, _, _ = env
+    setup_master(client)
+    r = client.post("/api/runs", json={"jd": "too short"})
+    assert r.status_code == 422
+    assert r.json()["detail"].startswith("The job description is too short")
+
+
+def test_llm_errors_reach_the_ui_as_sentences(env):
+    from tailor.llm.base import LLMError
+    from tailor.llm.openrouter import plain_status
+
+    client, provider, _ = env
+    setup_master(client)
+
+    def fail(step, messages):
+        raise LLMError(plain_status(401, "some/model"))
+
+    provider._responder["extract"] = fail
+    r = client.post("/api/runs", json={"jd": CLEAN_JD})
+    assert r.status_code == 502
+    assert r.json()["detail"].startswith("OpenRouter rejected the API key")
+    assert "Traceback" not in r.text
+    assert "rate-limited" in plain_status(429, "m") and "credit" in plain_status(402, "m")
+
+
+def test_missing_font_is_reported_plainly(env, monkeypatch):
+    from tailor.render import fit
+    from tailor.render.fonts import FontError
+
+    client, _, _ = env
+    setup_master(client)
+    rid = new_run(client)["run_id"]
+    client.post(f"/api/runs/{rid}/rewrite")
+
+    def boom(*a, **k):
+        raise FontError(["Garamond Premier"])
+
+    monkeypatch.setattr(fit, "export", boom, raising=True)
+    import tailor.api as api_mod
+    monkeypatch.setattr(api_mod, "export", boom, raising=True)
+    r = client.post(f"/api/runs/{rid}/export")
+    assert r.status_code == 400
+    assert '"Garamond Premier"' in r.json()["detail"] and "Install" in r.json()["detail"]
+
+
+@pytest.mark.libreoffice
+def test_preview_shows_pages_of_the_exported_pdf(env):
+    client, _, _ = env
+    setup_master(client)
+    rid = new_run(client)["run_id"]
+    client.post(f"/api/runs/{rid}/rewrite")
+    assert client.get(f"/api/runs/{rid}/preview/1.png").status_code == 404  # nothing exported yet
+    client.post(f"/api/runs/{rid}/export")
+    img = client.get(f"/api/runs/{rid}/preview/1.png")
+    assert img.status_code == 200 and img.content[:8] == b"\x89PNG\r\n\x1a\n"
+    missing = client.get(f"/api/runs/{rid}/preview/9.png")
+    assert missing.status_code == 404 and "no page 9" in missing.json()["detail"]

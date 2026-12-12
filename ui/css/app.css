@@ -219,6 +219,9 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 }
 .note { border-left: 3px solid var(--accent); padding: 10px 14px; background: var(--accent-soft); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; font-size: 14px; }
 .note.warn { border-color: var(--warn); background: var(--warn-soft); }
+.note.bad { border-color: var(--bad); background: var(--bad-soft); display: flex; gap: 12px; align-items: flex-start; }
+.note.bad .msg { flex: 1; white-space: pre-line; }
+.parsed { white-space: pre; overflow-x: auto; font-size: 12px; line-height: 1.5; max-height: 320px; padding: 10px; background: var(--surface-2); border-radius: var(--radius-sm); }
 
 /* ---------- Review ---------- */
 .toolbar {
@@ -363,3 +366,6 @@ table.runs td:first-child a:hover { text-decoration: underline; }
 .toasts { position: fixed; right: 18px; bottom: 18px; display: grid; gap: 8px; z-index: 20; }
 .toast { background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: var(--radius-sm); font-size: 14px; box-shadow: var(--shadow); max-width: 420px; }
 .toast.bad { background: var(--bad); color: #fff; }
+.preview-pages { display: grid; gap: 14px; align-content: start; }
+.preview-pages img { width: 100%; height: auto; background: #fff; border-radius: var(--radius-sm); box-shadow: var(--shadow); border: 1px solid var(--line, rgba(0,0,0,.12)); }
+

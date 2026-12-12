@@ -48,7 +48,8 @@ def parse_json_reply(text: str):
                 return json.loads(cleaned[start : end + 1])
             except json.JSONDecodeError:
                 continue
-    raise LLMError(f"Reply was not JSON: {text[:200]!r}")
+    raise LLMError("The model's reply could not be read (it was not the expected JSON). Try again; if it "
+                   "keeps happening, pick another model in config/settings.toml.")
 
 
 def cache_key(step: str, prompt_version: str, model: str, messages: list[Message]) -> str:

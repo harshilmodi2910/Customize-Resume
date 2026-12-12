@@ -66,7 +66,7 @@ async function doImport(button, file, view) {
   const st = await refreshStatus();
   if (!st.master) {
     // First import: show the draft straight away in the editor.
-    renderEditor(view, out.draft, true, st, out.notes);
+    renderEditor(view, out.draft, true, st, out.notes, out.summary);
     return;
   }
   showDiff(out, view);
@@ -82,6 +82,7 @@ function showDiff(out, view) {
     h("div.dlg-body",
       !added.length && !removed.length && !changed.length && h("p.muted", "The .docx matches your saved master. Nothing would change."),
       list("Changed text", changed, ""), list("New", added, "hit"), list("Removed", removed, "miss"),
+      out.summary && h("details", h("summary", "What was parsed"), h("pre.parsed", out.summary)),
       out.notes?.length > 0 && h("div", h("h3", { style: { margin: "6px 0" } }, "Import notes"),
         h("ul.notes-list", out.notes.map(n => h("li", n.where ? `${n.where}: ${n.message}` : n.message)))),
       h("p.note.warn", "Accepting replaces your saved master, including any edits made on this screen since the last import. Ids are carried over, so old runs still open.")),
@@ -98,7 +99,7 @@ function showDiff(out, view) {
 
 // ---------- editor ----------
 
-function renderEditor(view, m, isDraft, status, notes = []) {
+function renderEditor(view, m, isDraft, status, notes = [], summary = null) {
   const markDirty = () => { dirty = true; saveBtn.disabled = false; savebar.hidden = false; };
   const allIds = () => {
     const ids = new Set(m.skills.map(s => s.source_id));
@@ -377,6 +378,8 @@ function renderEditor(view, m, isDraft, status, notes = []) {
       !isDraft && status?.master_docx_found && reimport, saveBtn),
     h("div.stack",
       isDraft && h("p.note.warn", "Not saved yet. Nothing can be tailored until you save this as your master."),
+      summary && h("details.card", h("summary", h("strong", "What was parsed"), " (check counts and that every bullet sits under the right role)"),
+        h("pre.parsed", { style: { marginTop: "10px" } }, summary)),
       notes.length > 0 && h("div.note", h("strong", "Import notes"),
         h("ul.notes-list", { style: { marginTop: "6px" } }, notes.map(n => h("li", n.where ? `${n.where}: ${n.message}` : n.message)))),
       contact,

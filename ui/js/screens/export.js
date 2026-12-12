@@ -21,6 +21,9 @@ const CHECK_NAMES = {
   docx_no_comments: "No comments",
   docx_no_tracked_changes: "No tracked changes",
   docx_no_watermark: "No watermark",
+  no_empty_bullets: "No empty bullets",
+  no_em_dashes: "No em dashes",
+  headings_kept_with_next: "No heading stranded at the bottom of a page",
 };
 
 export async function render(view, runId) {
@@ -38,6 +41,7 @@ export async function render(view, runId) {
   }
 
   const body = h("div");
+  const errors = h("div", { style: { marginBottom: "14px" } });
   const go = h("button.primary", { type: "button" });
 
   function draw() {
@@ -53,8 +57,15 @@ export async function render(view, runId) {
       return;
     }
 
+    // Pages of the exported PDF itself, drawn as images so every browser shows them.
+    const v = Date.now();
     const preview = hasPdf
-      ? h("iframe.preview", { title: "PDF preview", src: `/api/runs/${runId}/files/pdf?inline=true&v=${Date.now()}#navpanes=0&view=FitH` })
+      ? h("div.preview-pages", { "aria-label": "Preview of the exported PDF" },
+          Array.from({ length: run.page_count || 1 }, (_, i) => h("img.preview-page", {
+            src: `/api/runs/${runId}/preview/${i + 1}.png?v=${v}`, loading: "lazy",
+            alt: `Page ${i + 1} of the exported PDF`, width: 1224, height: 1584 })),
+          h("a.small", { href: `/api/runs/${runId}/files/pdf?inline=true`, target: "_blank", rel: "noopener" },
+            "Open the PDF in a new tab"))
       : h("div.card.empty", h("h2", "No PDF preview"), h("p", "LibreOffice was not found, so only the .docx was made."));
 
     mount(body, h("div.export-grid",
@@ -85,7 +96,8 @@ export async function render(view, runId) {
   }
 
   go.addEventListener("click", async () => {
-    const out = await withBusy(go, "Rendering", () => api(`/api/runs/${runId}/export`, { method: "POST" }));
+    const out = await withBusy(go, "Rendering, converting to PDF and fitting to the page limit",
+      () => api(`/api/runs/${runId}/export`, { method: "POST" }), errors);
     if (out) {
       run = out.run; files = out.files; dropped = out.dropped || [];
       draw();
@@ -96,6 +108,7 @@ export async function render(view, runId) {
     stepper(runId, "export"),
     pageHead("Export", [run.company, run.role_title].filter(Boolean).join(" · ") || "Untitled run",
       h("a.btn", { href: `#/run/${runId}/review` }, "Back to review"), go),
+    errors,
     body);
   draw();
 }

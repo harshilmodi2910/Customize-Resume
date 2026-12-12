@@ -118,10 +118,47 @@ def cmd_run(args) -> int:
 
 
 def cmd_serve(args) -> int:
+    import socket
+    import threading
+    import time
+    import webbrowser
+
     import uvicorn
 
-    uvicorn.run("tailor.api:app", host=args.host, port=args.port, reload=False)
+    url = f"http://{args.host}:{args.port}/"
+    with socket.socket() as sock:
+        in_use = sock.connect_ex((args.host, args.port)) == 0
+    if in_use:
+        print(f"Something is already running on {url}. If it is Resume Tailor, it is opening now.")
+        if args.open:
+            webbrowser.open(url)
+        return 0
+
+    if args.open:
+        def open_when_ready() -> None:
+            for _ in range(100):
+                with socket.socket() as sock:
+                    if sock.connect_ex((args.host, args.port)) == 0:
+                        webbrowser.open(url)
+                        return
+                time.sleep(0.2)
+
+        threading.Thread(target=open_when_ready, daemon=True).start()
+    print(f"Resume Tailor is running at {url}  (Ctrl+C to stop)")
+    uvicorn.run("tailor.api:app", host=args.host, port=args.port, reload=False, log_level="warning")
     return 0
+
+
+def cmd_doctor(args) -> int:
+    from tailor.doctor import report, run_checks
+
+    s = load_settings()
+    print("Checking what the app needs:")
+    text, ok = report(run_checks(s, fonts=not args.no_fonts))
+    print(text)
+    if not ok:
+        print("Fix the FAIL items above, then run this again.")
+    return 0 if ok else 1
 
 
 def cmd_check_llm(args) -> int:
@@ -160,7 +197,12 @@ def main(argv: list[str] | None = None) -> int:
     p_srv = sub.add_parser("serve", help="run the web app")
     p_srv.add_argument("--host", default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=8765)
+    p_srv.add_argument("--open", action="store_true", help="open the app in the browser once it is up")
     p_srv.set_defaults(func=cmd_serve)
+
+    p_doc = sub.add_parser("doctor", help="check LibreOffice, fonts, the API key and the master resume")
+    p_doc.add_argument("--no-fonts", action="store_true", help="skip the font check (it converts your resume once)")
+    p_doc.set_defaults(func=cmd_doctor)
 
     p_chk = sub.add_parser("check-llm", help="check the API key and model")
     p_chk.add_argument("--list-free", action="store_true", help="list free models you can use")

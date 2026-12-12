@@ -91,3 +91,21 @@ def read_pdf_metadata(pdf: Path) -> dict[str, str]:
     if "/Metadata" in reader.trailer["/Root"]:
         out["XMP"] = "present"
     return out
+
+
+def page_image(pdf: Path, page: int, out: Path, scale: float = 2.0) -> Path:
+    """PNG of one page of the PDF itself (not a re-render of the docx), cached next to it."""
+    import pypdfium2 as pdfium
+
+    if out.exists() and out.stat().st_mtime >= pdf.stat().st_mtime:
+        return out
+    doc = pdfium.PdfDocument(str(pdf))
+    try:
+        if not 1 <= page <= len(doc):
+            raise IndexError(f"The PDF has {len(doc)} page(s); there is no page {page}.")
+        bitmap = doc[page - 1].render(scale=scale)
+        bitmap.to_pil().save(out)
+    finally:
+        doc.close()
+    return out
+

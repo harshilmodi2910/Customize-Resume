@@ -34,12 +34,16 @@ export async function render(view, runId) {
   }
 
   async function save(decisions, categoriesBody = {}) {
+    counts.textContent = "Saving...";
+    list.setAttribute("aria-busy", "true");
     try {
       run = await api(`/api/runs/${runId}/decisions`, { method: "POST", body: { decisions, categories: categoriesBody } });
       drawList();
     } catch (e) {
       toast(e.message, "bad");
       drawList();
+    } finally {
+      list.removeAttribute("aria-busy");
     }
   }
 
@@ -70,13 +74,15 @@ export async function render(view, runId) {
       seg);
   }
 
+  const errors = h("div");
   const cont = h("button.primary", { type: "button" }, rewritten ? "Rewrite again" : "Continue to rewrite");
   cont.addEventListener("click", async () => {
     const pending = run.missing_skills_review.filter(i => i.decision === "pending").length;
     if (pending && !confirm(`${pending} item${pending === 1 ? " is" : "s are"} still undecided. Undecided items are left out. Continue?`)) return;
     const edited = run.bullets.filter(b => b.status === "edited").length;
     if (edited && !confirm(`Rewriting replaces your ${edited} hand-edited bullet${edited === 1 ? "" : "s"}. Continue?`)) return;
-    const out = await withBusy(cont, "Rewriting bullets", () => api(`/api/runs/${runId}/rewrite`, { method: "POST" }));
+    const out = await withBusy(cont, "Rewriting bullets (this can take a minute)",
+      () => api(`/api/runs/${runId}/rewrite`, { method: "POST" }), errors);
     if (out) location.hash = `#/run/${runId}/review`;
   });
 
@@ -108,6 +114,7 @@ export async function render(view, runId) {
         h("div.row", { style: { marginBottom: "10px", gap: "4px" } },
           bulk("rejected", "Leave out all undecided"), bulk("approved", "Approve all undecided")),
         list),
+      errors,
       h("div.row", h("a.btn", { href: "#/new" }, "Back"), h("span.spacer"),
         rewritten && h("a.btn", { href: `#/run/${runId}/review` }, "Go to review"), cont)));
   drawList();

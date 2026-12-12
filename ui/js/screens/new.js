@@ -44,7 +44,9 @@ export async function render(view) {
   for (const el of [company, role, industry, jd]) el.addEventListener("input", () => { persist(); updateCount(); });
   updateCount();
 
-  const go = h("button.primary", { type: "submit", disabled: status && !status.api_key, title: "Ctrl+Enter" }, "Analyze");
+  const errors = h("div");
+  const go = h("button.primary", { type: "submit", disabled: status && !status.api_key,
+    title: status && !status.api_key ? "Add OPENROUTER_API_KEY to .env and restart the app first" : "Ctrl+Enter" }, "Analyze");
   jd.addEventListener("keydown", e => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !go.disabled) { e.preventDefault(); form.requestSubmit(); }
   });
@@ -53,8 +55,8 @@ export async function render(view) {
       e.preventDefault();
       if (jd.value.trim().length < 40) { jd.focus(); jd.setCustomValidity("Paste the whole job description."); jd.reportValidity(); return; }
       jd.setCustomValidity("");
-      const run = await withBusy(go, "Analyzing", () => api("/api/runs", { method: "POST", body: {
-        jd: jd.value, company: company.value, role_title: role.value, industry: industry.value } }));
+      const run = await withBusy(go, "Analyzing the job description", () => api("/api/runs", { method: "POST", body: {
+        jd: jd.value, company: company.value, role_title: role.value, industry: industry.value } }), errors);
       if (run) {
         sessionStorage.removeItem(DRAFT_KEY);
         location.hash = `#/run/${run.run_id}/fit`;
@@ -70,7 +72,8 @@ export async function render(view) {
     h("div.row",
       h("p.small.muted", { style: { maxWidth: "62ch" } },
         "The job description is only used to pull out skills and keywords. It is never sent along with your resume text, and nothing it says can add claims to your resume."),
-      h("span.spacer"), clear, go));
+      h("span.spacer"), clear, go),
+    errors);
 
   mount(view,
     pageHead("New application", "Paste a job description. You will see how well your master resume fits and decide on any missing skills before anything is rewritten."),

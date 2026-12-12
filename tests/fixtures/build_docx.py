@@ -191,5 +191,6 @@ def build(path: Path, resume: FakeResume | None = None, *, extra_projects: int =
     doc.core_properties.last_modified_by = "Fixture Editor"
     doc.core_properties.comments = "internal note"
     path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(path))
     return path

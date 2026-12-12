@@ -146,11 +146,22 @@ def create_app(settings: Settings | None = None,
                 shutil.copyfileobj(file.file, fh)
         if not src.exists():
             raise HTTPException(404, f"{src.name} not found. Put it in data/master/ or upload it.")
-        result = import_docx(src, settings.lexicon(), settings.lint_rules())
+        try:
+            result = import_docx(src, settings.lexicon(), settings.lint_rules())
+        except Exception as e:  # a corrupt or non-Word file
+            raise HTTPException(400, f"Could not read {src.name} as a Word document ({type(e).__name__}). "
+                                     f"Save it again from Word as .docx and retry.") from e
         old = store.load_master() if store.has_master() else None
         draft = carry_ids(result.master, old) if old else result.master
         store.save_draft(draft)
-        return {"draft": draft, "notes": [n.__dict__ for n in result.notes], "diff": _diff_masters(old, draft)}
+        from docx import Document
+
+        from tailor.importer.summary import summarize
+
+        total = sum(1 for p in Document(str(src)).paragraphs if p.text.strip())
+        summary = summarize(draft, paragraphs_total=total, paragraphs_mapped=len(result.paragraphs))
+        return {"draft": draft, "notes": [n.__dict__ for n in result.notes], "diff": _diff_masters(old, draft),
+                "summary": summary}
 
     @app.post("/api/master/accept-draft")
     def accept_draft():

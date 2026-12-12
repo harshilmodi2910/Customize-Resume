@@ -134,3 +134,80 @@ def test_reimport_keeps_ids_when_text_changes_slightly(tmp_path, lexicon, import
     assert texts["Wrote Python scripts that pulled firewall logs into one daily report"] == old_id
     all_ids = list(merged.all_bullets())
     assert len(all_ids) == len(set(all_ids))
+
+
+# ---------- Formatting, paragraph map and the summary ----------
+
+
+def _formatted_resume(tmp_path):
+    """The default resume with bold terms in a bullet, a bold skill and a pipe separator."""
+    from docx import Document
+
+    path = build(tmp_path / "r.docx")
+    doc = Document(str(path))
+    for p in doc.paragraphs:
+        if p.text.startswith("Triaged"):
+            for r in list(p.runs):
+                r._r.getparent().remove(r._r)
+            for text, bold in (("Triaged 150+ weekly SIEM alerts in ", False), ("Splunk", True),
+                               (" and escalated confirmed incidents", False)):
+                p.add_run(text).bold = bold
+        if p.text.startswith("Development:"):
+            for r in list(p.runs)[1:]:
+                r._r.getparent().remove(r._r)
+            for text, bold in ((" Python (Automation, Flask) | ", False), ("Bash", True), (", Git", False)):
+                p.add_run(text).bold = bold
+    doc.save(str(path))
+    return path
+
+
+def test_formatting_is_recorded(tmp_path, lexicon):
+    m = import_docx(_formatted_resume(tmp_path), lexicon).master
+    b = next(b for b in m.all_bullets().values() if b.text.startswith("Triaged"))
+    assert b.bold == ["Splunk"] and b.italic == []
+    skills = {s.name: s for s in m.skills}
+    assert skills["Bash"].bold == ["Bash"] and skills["Bash"].sep == " | "
+    assert skills["Git"].sep == ", " and skills["Git"].bold == []
+
+
+def test_every_paragraph_is_placed(tmp_path, lexicon):
+    from docx import Document
+
+    path = build(tmp_path / "r.docx")
+    result = import_docx(path, lexicon)
+    body = [p for p in Document(str(path)).paragraphs if p.text.strip()]
+    assert len(result.paragraphs) == len(body)
+    kinds = [r.kind for r in result.paragraphs]
+    assert kinds.count("role_title") == kinds.count("role_company") == len(result.master.roles)
+    bullets = sum(len(r.bullets) for r in result.master.roles)
+    assert kinds.count("role_bullet") == bullets
+    # Bullets point at the role they belong to, in order.
+    refs = [r for r in result.paragraphs if r.kind == "role_bullet"]
+    assert [(r.item, r.sub) for r in refs] == [(i, j) for i, role in enumerate(result.master.roles)
+                                               for j in range(len(role.bullets))]
+
+
+def test_summary_lists_counts_ids_and_bullet_starts(imported):
+    from tailor.importer.summary import summarize
+
+    text = summarize(imported.master, paragraphs_total=10, paragraphs_mapped=10, notes=imported.notes)
+    m = imported.master
+    assert f"{len(m.roles)} roles" in text and "all accounted for" in text
+    for r in m.roles:
+        assert r.source_id in text and r.dates in text
+        for b in r.bullets:
+            assert b.source_id in text and " ".join(b.text.split()[:4]) in text
+
+
+def test_refresh_formatting_keeps_text_and_ids(tmp_path, lexicon):
+    from tailor.importer.summary import refresh_formatting
+
+    old = import_docx(build(tmp_path / "plain.docx"), lexicon).master
+    edited = old.model_copy(deep=True)
+    edited.roles[0].bullets[1].text = "Hand-edited bullet text"
+    new = import_docx(_formatted_resume(tmp_path), lexicon).master
+    out, n = refresh_formatting(edited, new)
+    assert n >= 2
+    assert out.roles[0].bullets[1].text == "Hand-edited bullet text"
+    assert [b.source_id for b in out.all_bullets().values()] == [b.source_id for b in edited.all_bullets().values()]
+    assert out.roles[0].bullets[0].bold == ["Splunk"]

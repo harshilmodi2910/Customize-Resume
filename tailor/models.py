@@ -294,6 +294,8 @@ class MissingSkill(BaseModel):
     kind: Literal["skill", "tool", "framework", "certification", "keyword"] = "skill"
     suggested_by: Literal["jd", "industry"] = "jd"
     decision: Decision = Decision.pending
+    # Skills line an approved item is listed under. Set when approved; editable.
+    category: str | None = None
 
 
 class BulletStatus(str, Enum):
@@ -340,7 +342,7 @@ class TailoredResume(BaseModel):
     education_ids: list[str] = []
     certification_ids: list[str] = []
     skill_ids: list[str] = []  # master skills, in output order
-    approved_skills: list[str] = []  # approved missing items shown in skills
+    skill_category_order: list[str] = []  # skills lines, in output order
     bullets: list[TailoredBullet] = []
     layout: LayoutTokens
     audit_report: AuditReport = AuditReport()

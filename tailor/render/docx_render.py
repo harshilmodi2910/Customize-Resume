@@ -277,7 +277,8 @@ def build_context(t: TailoredResume, master: MasterResume, tp: TemplatePaths, tp
         kind = meta.variants.get(v, {}).get("kind")
         if kind == "project_inline" or (pr.inline and kind != "project_header"):
             b = (by_parent.get(pid) or [None])[0]
-            segs = segments(f"{pr.name}: ", True, False)
+            gap_bold = _slot(meta, v, "gap")[0]
+            segs = segments(f"{pr.name}:", True, False) + segments(" ", gap_bold, False)
             if b:
                 mb = master_bullets.get(b.source_id)
                 segs += segments(b.final_text, False, False, b.bold_terms, mb.italic if mb else [])

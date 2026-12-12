@@ -65,6 +65,29 @@ def cmd_summary(args) -> int:
     return 0
 
 
+def cmd_golden(args) -> int:
+    from tailor.models import MasterResume
+    from tailor.render.golden import GoldenError, report, run_golden
+
+    s = load_settings()
+    soffice = s.soffice()
+    if not soffice:
+        print("LibreOffice was not found. Install it from https://www.libreoffice.org/download/.")
+        return 1
+    if not s.master_json.exists():
+        print(f"{s.master_json} not found. Run `tailor import` and save the draft first.")
+        return 1
+    master = MasterResume.model_validate_json(s.master_json.read_text(encoding="utf-8"))
+    out = Path(args.out) if args.out else s.master_json.parent.parent / "golden"
+    try:
+        result = run_golden(master, s.master_docx, out, soffice)
+    except GoldenError as e:
+        print(e)
+        return 1
+    print(report(result))
+    return 0 if result.passed else 1
+
+
 def cmd_serve(args) -> int:
     import uvicorn
 
@@ -94,6 +117,10 @@ def main(argv: list[str] | None = None) -> int:
     p_sum = sub.add_parser("summary", help="print a readable summary of master_resume.json")
     p_sum.add_argument("json", nargs="?", help="path to a master json (default: paths.master_json)")
     p_sum.set_defaults(func=cmd_summary)
+
+    p_gold = sub.add_parser("golden", help="render the master untailored and compare it with the original")
+    p_gold.add_argument("--out", help="folder for PDFs and side-by-side images (default: data/golden)")
+    p_gold.set_defaults(func=cmd_golden)
 
     p_srv = sub.add_parser("serve", help="run the web app")
     p_srv.add_argument("--host", default="127.0.0.1")

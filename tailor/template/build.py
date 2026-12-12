@@ -33,7 +33,7 @@ from tailor.template.normalize import NormalizeReport, _label_start, _tokens, no
 from tailor.validate.lexicon import Lexicon
 
 # Bump to rebuild cached templates after a change to this module or normalize.py.
-BUILDER_VERSION = "4"
+BUILDER_VERSION = "5"
 
 W_R, W_T, W_TAB, W_RPR = qn("w:r"), qn("w:t"), qn("w:tab"), qn("w:rPr")
 W_HYPERLINK = qn("w:hyperlink")
@@ -213,7 +213,15 @@ def _templatize_text(p_el, var: str, kind: str) -> tuple[object, Variant]:
     else:
         rpr, b, i = _first_text_rpr(runs)
     p.extend(_segment_chain(f"{var}.segs", rpr))
-    return p, Variant(kind="text", slots={"segs": Slot(b, i)})
+    v = Variant(kind="text", slots={"segs": Slot(b, i)})
+    if kind == "project_inline":
+        # Is the space after "Label:" part of the bold label? Written back the same way.
+        chars = [(ch, _flag_on(r.find(W_RPR), "w:b")) for r in runs
+                 for t in r.findall(W_T) for ch in (t.text or "")]
+        k = next((n for n, (ch, _) in enumerate(chars) if ch == ":"), None)
+        if k is not None and k + 1 < len(chars):
+            v.slots["gap"] = Slot(b=chars[k + 1][1])
+    return p, v
 
 
 def _templatize_skill(p_el, var: str) -> tuple[object, Variant]:

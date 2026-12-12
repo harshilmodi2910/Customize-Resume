@@ -37,9 +37,11 @@ export async function render(view, runId) {
   } });
 
   const progress = h("span.small.muted");
+  const bar = h("div.progress-fill");
   const updateProgress = () => {
     const done = run.bullets.filter(b => seen.has(b.source_id)).length;
     progress.textContent = `${done} of ${run.bullets.length} reviewed`;
+    bar.style.width = `${run.bullets.length ? (100 * done) / run.bullets.length : 0}%`;
   };
 
   const redraws = new Map();
@@ -78,6 +80,7 @@ export async function render(view, runId) {
       });
       const edit = h("button.small.ghost", { type: "button", onclick: () => { editing = true; draw(); card.querySelector("textarea").focus(); } }, "Edit");
 
+      card.classList.toggle("reviewed", seen.has(b.source_id));
       mount(card,
         h("div.orig",
           h("div.side-label", "Master", h("span.mono", b.source_id)),
@@ -139,12 +142,13 @@ export async function render(view, runId) {
     pageHead("Review bullets", "Your master text is on the left. Changes are highlighted on the right. Nothing here can add a number, tool or skill that is not in your master resume or approved by you.",
       h("a.btn.primary", { href: `#/run/${runId}/export` }, "Continue to export")),
     h("div.stack",
-      h("div.card.flat.row",
+      h("div.card.flat.row.toolbar",
         Object.entries(STATUS).filter(([k]) => counts[k]).map(([k, [cls, label]]) => h("span.pill", { class: cls }, `${counts[k]} ${label.toLowerCase()}`)),
         warnings > 0 && h("span.pill.warn", `${warnings} with warnings`),
         h("span.spacer"),
         h("label.check-row", { style: { alignItems: "center" } }, diffToggle, "Highlight changes"),
-        progress, acceptAll),
+        progress, acceptAll,
+        h("div.progress", { "aria-hidden": "true" }, bar)),
       failed.length > 0 && h("div.note.warn", failed.map(c => h("div", h("strong", c.check.replace(/_/g, " ")), ": ", c.detail))),
       h("div", groups.map(g => [
         h("h2.group-title", data.parents[g.parent] || g.parent, h("span.muted", `${g.bullets.length} bullet${g.bullets.length === 1 ? "" : "s"}`)),

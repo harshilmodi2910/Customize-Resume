@@ -27,9 +27,9 @@ export async function render(view, runId) {
     const jd = items.filter(i => i.suggested_by === "jd");
     const ind = items.filter(i => i.suggested_by === "industry");
     mount(list,
-      jd.length && h("h3", { style: { marginTop: "4px" } }, "Named in the job description"),
+      jd.length > 0 && h("h3", { style: { marginTop: "4px" } }, "Named in the job description"),
       jd.map(decisionRow),
-      ind.length && h("h3", { style: { marginTop: "14px" } }, `Common in ${run.industry || "this industry"}`),
+      ind.length > 0 && h("h3", { style: { marginTop: "14px" } }, `Common in ${run.industry || "this industry"}`),
       ind.map(decisionRow));
   }
 

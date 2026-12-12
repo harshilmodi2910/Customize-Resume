@@ -123,7 +123,7 @@ export function pageHead(title, lede, ...actions) {
 }
 
 export function emptyState(title, text, ...actions) {
-  return h("div.card.empty", h("h2", title), h("p", text), actions.length && h("div.row", { style: { justifyContent: "center", marginTop: "18px" } }, actions));
+  return h("div.card.empty", h("h2", title), h("p", text), actions.length > 0 && h("div.row", { style: { justifyContent: "center", marginTop: "18px" } }, actions));
 }
 
 export function fmtDate(iso) {
